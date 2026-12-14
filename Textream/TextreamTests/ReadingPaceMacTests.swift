@@ -77,7 +77,7 @@ final class ReadingPaceMacTests: XCTestCase {
     func testPaceStatusFormatsConfiguredAndMeasuredDurations() {
         let timeline = ReadingTimeline("Hello world!")
         XCTAssertEqual(
-            ReadingPaceStatusView.label(cpm: 600, timeline: timeline, progress: 30),
+            ReadingPaceStatusView.label(cpm: 600, timeline: timeline, progress: 6),
             "600 CPM · 00:01 left · 00:02 total"
         )
         XCTAssertEqual(ReadingPaceStatusView.label(cpm: nil, timeline: timeline, progress: 0), "Measuring pace…")
