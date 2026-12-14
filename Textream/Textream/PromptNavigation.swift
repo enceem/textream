@@ -75,13 +75,57 @@ enum PromptNavigation {
 /// All local prompter windows share the same position and pause state.
 @Observable final class PrompterPlayback {
     var wordProgress: Double = 0
+    var characterProgress: Double = 0
     var isPaused = false
     var isUserScrolling = false
     var positionRevision = 0
 
-    func seek(to progress: Double) {
-        wordProgress = max(0, progress)
+    @ObservationIgnored private var lastAdvanceTimestamp: TimeInterval?
+
+    func seek(to progress: Double, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        wordProgress = max(0, progress.isFinite ? progress : 0)
+        if progress == 0 { characterProgress = 0 }
         isUserScrolling = false
+        lastAdvanceTimestamp = now.isFinite ? now : nil
         positionRevision &+= 1
+    }
+
+    func seek(
+        characterProgress progress: Double,
+        timeline: ReadingTimeline,
+        at now: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
+        characterProgress = min(Double(timeline.count), max(0, progress.isFinite ? progress : 0))
+        wordProgress = timeline.wordProgress(for: characterProgress)
+        isUserScrolling = false
+        lastAdvanceTimestamp = now.isFinite ? now : nil
+        positionRevision &+= 1
+    }
+
+    /// Shared monotonic clock for overlay, external display, and browser ticks.
+    /// Every surface can call this safely. Interleaved callbacks divide elapsed
+    /// time between them instead of advancing the prompt twice.
+    func advance(
+        timeline: ReadingTimeline,
+        cpm: Double,
+        now: TimeInterval,
+        running: Bool
+    ) {
+        guard now.isFinite else { return }
+        defer { lastAdvanceTimestamp = now }
+        guard let previous = lastAdvanceTimestamp,
+              running,
+              !isPaused,
+              !isUserScrolling,
+              cpm.isFinite,
+              cpm > 0,
+              !timeline.isEmpty else { return }
+
+        let elapsed = max(0, now - previous)
+        characterProgress = min(
+            Double(timeline.count),
+            max(0, characterProgress) + elapsed * cpm / 60
+        )
+        wordProgress = timeline.wordProgress(for: characterProgress)
     }
 }

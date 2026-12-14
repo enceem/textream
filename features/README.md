@@ -39,3 +39,5 @@ The marker scenarios in [text_markers.feature](text_markers.feature) describe cr
 The Mac XCTest suites `ModelIntegrationTests`, `GuidanceIntegrationTests` and `LocalInferenceTests` exercise the catalog, isolated downloads, engine selection, transcript revisions, rolling windows, audio conversion and model failures. The fixtures use a private URL protocol and a deterministic batch decoder. Real microphone quality, Apple recognition services and the accuracy of downloaded models require separate checks.
 
 The iOS tests render a Korean script with an attached cue and a highlight, simulate both fold geometries and check the outer display button size. Test camera direction, outer display availability and the saved recording on compatible hardware. These tests supplement the specifications above without adding Gherkin step bindings.
+
+[Reading pace](reading_pace.feature) describes the CPM contract. ReadingPaceTests, RemotePaceTests and ReadingSessionPaceTests exercise timing and offsets. Physical display checks remain manual.

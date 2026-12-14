@@ -426,9 +426,15 @@ struct PromptSessionView: View {
                         .frame(width: 82, height: 18)
                 }
 
+                Text(controller.paceLabel)
+                    .font(.caption2.monospacedDigit())
+                    .fixedSize()
                 ProgressView(value: controller.progress)
                     .tint(controller.configuration.textColor.color)
 
+                Text(controller.remainingLabel)
+                    .accessibilityLabel("Remaining \(controller.remainingLabel)")
+                    .fixedSize()
                 Text("\(Int(controller.progress * 100))%")
                     .font(.caption2.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -665,7 +671,7 @@ struct PromptSessionView: View {
     private var scrollSpeedIndicator: some View {
         HStack(spacing: 12) {
             Image(systemName: "chevron.left")
-            Text(String(format: "%.1f words/s", controller.scrollSpeed))
+            Text(controller.paceLabel)
                 .font(.headline.monospacedDigit())
             Image(systemName: "chevron.right")
         }
@@ -675,7 +681,7 @@ struct PromptSessionView: View {
         .glassEffect(.regular.tint(.black.opacity(0.38)), in: .capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Scroll speed")
-        .accessibilityValue(String(format: "%.1f words per second", controller.scrollSpeed))
+        .accessibilityValue(controller.paceLabel)
         .accessibilityIdentifier("scrollSpeedSwipeIndicator")
     }
 
@@ -916,7 +922,7 @@ private struct MirrorSessionSettingsPanel: View {
                     HStack {
                         settingLabel("SCROLL SPEED")
                         Spacer()
-                        Text(String(format: "%.1f words/s", scrollSpeed.wrappedValue))
+                        Text("\(Int(scrollSpeed.wrappedValue)) CPM")
                             .font(.caption.monospacedDigit().weight(.semibold))
                             .foregroundStyle(.secondary)
                     }

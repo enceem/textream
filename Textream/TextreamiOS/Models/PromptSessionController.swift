@@ -3,9 +3,9 @@ import Foundation
 import Observation
 
 enum PromptScrollSpeedAdjustment {
-    static let minimumSpeed = 0.5
-    static let maximumSpeed = 8.0
-    static let speedStep = 0.5
+    static let minimumSpeed = 100.0
+    static let maximumSpeed = 3000.0
+    static let speedStep = 25.0
 
     static func isHorizontalSwipe(
         velocity: CGPoint,
@@ -28,9 +28,9 @@ enum PromptScrollSpeedAdjustment {
         viewWidth: CGFloat
     ) -> Double {
         let effectiveWidth = max(160, Double(viewWidth))
-        // A full-width swipe changes four words per second. The same gesture
+        // A full-width swipe changes 1,400 characters per minute. The same gesture
         // therefore has a consistent feel in portrait and landscape.
-        let delta = Double(horizontalTranslation) / effectiveWidth * 4
+        let delta = Double(horizontalTranslation) / effectiveWidth * 1_400
         let unsnapped = startingSpeed + delta
         let snapped = (unsnapped / speedStep).rounded() * speedStep
         return min(maximumSpeed, max(minimumSpeed, snapped))
@@ -48,7 +48,11 @@ final class PromptSessionController {
     private(set) var isPrepared = false
     private(set) var isPromptRunning = false
     private(set) var showsCamera: Bool
-    private(set) var timerWordProgress: Double = 0
+    let timeline: ReadingTimeline
+    private(set) var readingPosition = 0.0
+    private(set) var measuredCPM: Int?
+    @ObservationIgnored private var measurementStart: Int?
+    @ObservationIgnored private var measurementSeconds = 0.0
     private(set) var preparationMessage = "Preparing…"
     private(set) var isUserScrolling = false
     private(set) var isSpeechReady = false
@@ -57,12 +61,12 @@ final class PromptSessionController {
 
     @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var lastTickTime: TimeInterval?
-    @ObservationIgnored private var wasRunningBeforeManualScroll = false
     @ObservationIgnored private var scrollSpeedAtGestureStart: Double
 
     init(configuration: PromptSessionConfiguration) {
         self.configuration = configuration
         prompt = PromptScript(configuration.script, markers: configuration.markers)
+        timeline = ReadingTimeline(prompt.text, words: prompt.words.map(\.characterRange))
         showsCamera = configuration.usesCamera
         let initialScrollSpeed = min(
             PromptScrollSpeedAdjustment.maximumSpeed,
@@ -80,7 +84,7 @@ final class PromptSessionController {
         case .wordTracking:
             speechFollower.recognizedCharacterCount
         case .classic, .voiceActivated:
-            prompt.characterOffset(forWordProgress: timerWordProgress)
+            timeline.characterOffset(for: readingPosition)
         }
     }
 
@@ -90,10 +94,24 @@ final class PromptSessionController {
     var continuousWordProgress: Double? {
         switch configuration.followMode {
         case .classic, .voiceActivated:
-            timerWordProgress
+            timeline.wordProgress(for: readingPosition)
         case .wordTracking:
             nil
         }
+    }
+
+    var paceLabel: String {
+        if configuration.followMode == .wordTracking {
+            return measuredCPM.map { "\($0) CPM" } ?? "— CPM"
+        }
+        return "\(Int(scrollSpeed)) CPM"
+    }
+
+    var remainingLabel: String {
+        let rate = configuration.followMode == .wordTracking ? measuredCPM : Int(scrollSpeed)
+        guard let rate, rate > 0 else { return "—:—" }
+        let remaining = Double(timeline.count) - timeline.progress(for: effectiveCharacterCount)
+        return Self.durationString(ceil(max(0, remaining) * 60 / Double(rate)))
     }
 
     var progress: Double {
@@ -234,7 +252,6 @@ final class PromptSessionController {
 
     func beginManualScroll() {
         guard !isUserScrolling else { return }
-        wasRunningBeforeManualScroll = isPromptRunning
         isUserScrolling = true
     }
 
@@ -243,11 +260,14 @@ final class PromptSessionController {
         switch configuration.followMode {
         case .wordTracking:
             speechFollower.jump(to: clamped)
+            measurementStart = nil
+            measuredCPM = nil
+            measurementSeconds = 0
         case .classic, .voiceActivated:
-            timerWordProgress = prompt.wordProgress(forCharacterOffset: clamped)
+            readingPosition = timeline.progress(for: clamped)
         }
         isUserScrolling = false
-        if wasRunningBeforeManualScroll { lastTickTime = ProcessInfo.processInfo.systemUptime }
+        if isPromptRunning { lastTickTime = ProcessInfo.processInfo.systemUptime }
     }
 
     func jump(to characterOffset: Int) {
@@ -270,10 +290,8 @@ final class PromptSessionController {
     }
 
     func setScrollSpeed(_ speed: Double) {
-        scrollSpeed = min(
-            PromptScrollSpeedAdjustment.maximumSpeed,
-            max(PromptScrollSpeedAdjustment.minimumSpeed, speed)
-        )
+        guard speed.isFinite else { return }
+        scrollSpeed = Double(ReadingPace(charactersPerMinute: Int(min(3000, max(100, speed)))).charactersPerMinute)
         scrollSpeedAtGestureStart = scrollSpeed
     }
 
@@ -344,22 +362,29 @@ final class PromptSessionController {
         let now = ProcessInfo.processInfo.systemUptime
         defer { lastTickTime = now }
         guard isPromptRunning, !isUserScrolling, !isFinished else { return }
-        let elapsed = min(0.25, max(0, now - (lastTickTime ?? now)))
+        advance(elapsed: max(0, now - (lastTickTime ?? now)),
+                voiceActive: speechFollower.isListening && speechFollower.isSpeaking,
+                recognized: speechFollower.recognizedCharacterCount)
+    }
+
+    func advance(elapsed: TimeInterval, voiceActive: Bool, recognized: Int) {
+        guard elapsed.isFinite, elapsed > 0 else { return }
         switch configuration.followMode {
-        case .classic:
-            timerWordProgress = min(
-                Double(prompt.words.count),
-                timerWordProgress + scrollSpeed * elapsed
-            )
-        case .voiceActivated:
-            if speechFollower.isListening && speechFollower.isSpeaking {
-                timerWordProgress = min(
-                    Double(prompt.words.count),
-                    timerWordProgress + scrollSpeed * elapsed
-                )
-            }
+        case .classic, .voiceActivated:
+            guard configuration.followMode == .classic || voiceActive else { return }
+            readingPosition = min(Double(timeline.count), readingPosition + scrollSpeed * elapsed / 60)
         case .wordTracking:
-            break
+            let position = Int(timeline.progress(for: recognized))
+            guard let start = measurementStart, position >= start else {
+                measurementStart = position
+                measurementSeconds = 0
+                measuredCPM = nil
+                return
+            }
+            measurementSeconds += elapsed
+            if measurementSeconds >= 1 {
+                measuredCPM = Int((Double(position - start) * 60 / measurementSeconds).rounded())
+            }
         }
     }
 

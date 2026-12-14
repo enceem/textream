@@ -149,7 +149,7 @@ struct TextreamiOSApp: App {
             mirrorEnabled: true,
             mirrorAxis: .horizontal,
             readingPosition: .nearCamera,
-            scrollSpeed: 0.5,
+            scrollSpeed: 175,
             fontFamily: .sans,
             fontSize: .lg,
             textColor: .white,

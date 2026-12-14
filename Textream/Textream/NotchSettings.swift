@@ -455,9 +455,19 @@ class NotchSettings {
         didSet { UserDefaults.standard.set(localModelFilename, forKey: "localModelFilename") }
     }
 
-    /// Words per second for classic and silence-paused modes
+    /// Characters per minute for Classic and Voice-Activated reading.
+    var readingCPM: Int {
+        didSet { UserDefaults.standard.set(readingCPM, forKey: "readingCPM") }
+    }
+
+    var readingPace: ReadingPace {
+        ReadingPace(charactersPerMinute: readingCPM)
+    }
+
+    /// Compatibility bridge for older code and saved word-per-second values.
     var scrollSpeed: Double {
-        didSet { UserDefaults.standard.set(scrollSpeed, forKey: "scrollSpeed") }
+        get { readingPace.legacyWordsPerSecond }
+        set { readingCPM = ReadingPace(legacyWordsPerSecond: newValue).charactersPerMinute }
     }
 
     var hideFromScreenShare: Bool {
@@ -570,8 +580,16 @@ class NotchSettings {
         self.listeningMode = ListeningMode(rawValue: UserDefaults.standard.string(forKey: "listeningMode") ?? "") ?? .wordTracking
         self.speechEngine = SpeechEngine(rawValue: UserDefaults.standard.string(forKey: "speechEngine") ?? "") ?? .apple
         self.localModelFilename = UserDefaults.standard.string(forKey: "localModelFilename") ?? ""
-        let savedSpeed = UserDefaults.standard.double(forKey: "scrollSpeed")
-        self.scrollSpeed = savedSpeed > 0 ? savedSpeed : 3
+        if let savedCPM = UserDefaults.standard.object(forKey: "readingCPM") as? Int {
+            self.readingCPM = ReadingPace(charactersPerMinute: savedCPM).charactersPerMinute
+        } else if let savedSpeed = UserDefaults.standard.object(forKey: "scrollSpeed") as? Double {
+            let migrated = ReadingPace(legacyWordsPerSecond: savedSpeed).charactersPerMinute
+            self.readingCPM = migrated
+            UserDefaults.standard.set(migrated, forKey: "readingCPM")
+            UserDefaults.standard.removeObject(forKey: "scrollSpeed")
+        } else {
+            self.readingCPM = ReadingPace.Preset.presentation.cpm
+        }
         self.hideFromScreenShare = UserDefaults.standard.object(forKey: "hideFromScreenShare") as? Bool ?? true
         self.showElapsedTime = UserDefaults.standard.object(forKey: "showElapsedTime") as? Bool ?? true
         self.keepScreenAwake = UserDefaults.standard.object(forKey: "keepScreenAwake") as? Bool ?? false

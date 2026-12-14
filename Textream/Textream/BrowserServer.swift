@@ -12,6 +12,8 @@ import Network
 
 struct BrowserState: Codable {
     var markers: [Int: [TextMarker]]?
+    var readingCPM: Int?
+    var remainingSeconds: Int?
     let words: [String]
     let highlightedCharCount: Int
     let totalCharCount: Int
@@ -36,11 +38,11 @@ class BrowserServer {
 
     // Content state
     var markers: [Int: [TextMarker]] = [:]
+    private var timeline = ReadingTimeline("")
     private var words: [String] = []
     private var totalCharCount: Int = 0
     private var hasNextPage: Bool = false
     private weak var speechRecognizer: SpeechRecognizer?
-    private var timerWordProgress: Double = 0
     private var contentActive: Bool = false
 
     var httpPort: UInt16 { NotchSettings.shared.browserServerPort }
@@ -75,18 +77,18 @@ class BrowserServer {
     func showContent(speechRecognizer: SpeechRecognizer, words: [String], totalCharCount: Int, hasNextPage: Bool) {
         self.speechRecognizer = speechRecognizer
         self.words = words
+        timeline = ReadingTimeline(words.joined(separator: " "))
         self.totalCharCount = totalCharCount
         self.hasNextPage = hasNextPage
-        self.timerWordProgress = 0
         self.contentActive = true
         startBroadcasting()
     }
 
     func updateContent(words: [String], totalCharCount: Int, hasNextPage: Bool) {
         self.words = words
+        timeline = ReadingTimeline(words.joined(separator: " "))
         self.totalCharCount = totalCharCount
         self.hasNextPage = hasNextPage
-        self.timerWordProgress = 0
     }
 
     func hideContent() {
@@ -187,25 +189,14 @@ class BrowserServer {
     private func broadcastCurrentState() {
         guard contentActive, !wsConnections.isEmpty else { return }
 
-        let charCount: Int
-        let mode = NotchSettings.shared.listeningMode
-        // Check if scroll already reached the end, to stop advancing the timer
-        let scrollDone = totalCharCount > 0 && charOffsetForWordProgress(timerWordProgress) >= totalCharCount
-        switch mode {
-        case .wordTracking:
-            charCount = speechRecognizer?.recognizedCharCount ?? 0
-        case .classic:
-            if !scrollDone {
-                timerWordProgress += NotchSettings.shared.scrollSpeed * 0.1
-            }
-            charCount = charOffsetForWordProgress(timerWordProgress)
-        case .silencePaused:
-            if !scrollDone && speechRecognizer?.isListening == true && (speechRecognizer?.isSpeaking ?? false) {
-                timerWordProgress += NotchSettings.shared.scrollSpeed * 0.1
-            }
-            charCount = charOffsetForWordProgress(timerWordProgress)
-        }
+        broadcast(currentState())
+    }
 
+    func currentState() -> BrowserState {
+        let mode = NotchSettings.shared.listeningMode
+        let snapshot = RemotePace(recognizer: speechRecognizer, timeline: timeline, mode: mode,
+                                  pace: NotchSettings.shared.readingPace)
+        let charCount = snapshot.offset
         let effective = min(charCount, totalCharCount)
         let rawDone = totalCharCount > 0 && effective >= totalCharCount
         // In classic/silence-paused modes on the last page, suppress Done so the
@@ -214,8 +205,9 @@ class BrowserServer {
 
         let highlightWords = mode == .wordTracking
 
-        let state = BrowserState(
+        return BrowserState(
             markers: markers.isEmpty ? nil : markers,
+            readingCPM: snapshot.cpm, remainingSeconds: snapshot.remainingSeconds,
             words: words,
             highlightedCharCount: effective,
             totalCharCount: totalCharCount,
@@ -229,7 +221,6 @@ class BrowserServer {
             highlightWords: highlightWords,
             lastSpokenText: speechRecognizer?.lastSpokenText ?? ""
         )
-        broadcast(state)
     }
 
     private func broadcastInactive() {
@@ -252,19 +243,6 @@ class BrowserServer {
     }
 
     // MARK: - Helpers
-
-    private func charOffsetForWordProgress(_ progress: Double) -> Int {
-        let wholeWord = Int(progress)
-        let frac = progress - Double(wholeWord)
-        var offset = 0
-        for i in 0..<min(wholeWord, words.count) {
-            offset += words[i].count + 1
-        }
-        if wholeWord < words.count {
-            offset += Int(Double(words[wholeWord].count) * frac)
-        }
-        return min(offset, totalCharCount)
-    }
 
     static func localIPAddress() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -425,6 +403,7 @@ class BrowserServer {
           <div id="bar">
             <div id="waveform"></div>
             <div id="spoken"></div>
+            <small id="pace"></small>
             <div id="mic-btn"><div id="mic-dot"></div></div>
           </div>
         </div>
@@ -525,6 +504,7 @@ class BrowserServer {
             dEl.style.display='flex';return}
           wEl.style.display='none';mEl.style.display='flex';dEl.style.display='none';
 
+          document.getElementById('pace').textContent=s.readingCPM==null?'':s.readingCPM+' CPM · '+Math.floor(s.remainingSeconds/60)+':'+String(s.remainingSeconds%60).padStart(2,'0');
           const c=document.getElementById('text-container'),
                 words=s.words||[],
                 fc=s.fontColor||'#ffffff',

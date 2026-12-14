@@ -126,8 +126,7 @@ struct ExternalDisplayView: View {
 
     // Timer-based scroll for classic & silence-paused modes
     private var timerWordProgress: Double {
-        get { speechRecognizer.playback.wordProgress }
-        nonmutating set { speechRecognizer.playback.wordProgress = newValue }
+        content.readingTimeline.wordProgress(for: speechRecognizer.playback.characterProgress)
     }
     private var isUserScrolling: Bool {
         get { speechRecognizer.playback.isUserScrolling }
@@ -141,32 +140,18 @@ struct ExternalDisplayView: View {
         NotchSettings.shared.listeningMode
     }
 
-    /// Convert fractional word index to char offset using actual word lengths
-    private func charOffsetForWordProgress(_ progress: Double) -> Int {
-        let wholeWord = Int(progress)
-        let frac = progress - Double(wholeWord)
-        var offset = 0
-        for i in 0..<min(wholeWord, words.count) {
-            offset += words[i].count + 1
-        }
-        if wholeWord < words.count {
-            offset += Int(Double(words[wholeWord].count) * frac)
-        }
-        return min(offset, totalCharCount)
-    }
-
-    /// Convert char offset back to fractional word index (for taps)
-    private func wordProgressForCharOffset(_ charOffset: Int) -> Double {
-        var offset = 0
-        for (i, word) in words.enumerated() {
-            let end = offset + word.count
-            if charOffset <= end {
-                let frac = Double(charOffset - offset) / Double(max(1, word.count))
-                return Double(i) + frac
-            }
-            offset = end + 1
-        }
-        return Double(words.count)
+    private var paceStatus: some View {
+        ReadingPaceStatusView(
+            cpm: listeningMode == .wordTracking
+                ? speechRecognizer.measuredReadingCPM
+                : NotchSettings.shared.readingCPM,
+            isMeasured: listeningMode == .wordTracking,
+            timeline: content.readingTimeline,
+            progress: listeningMode == .wordTracking
+                ? content.readingTimeline.progress(for: speechRecognizer.recognizedCharCount)
+                : speechRecognizer.playback.characterProgress,
+            fontSize: 12
+        )
     }
 
     private var effectiveCharCount: Int {
@@ -174,7 +159,7 @@ struct ExternalDisplayView: View {
         case .wordTracking:
             return speechRecognizer.recognizedCharCount
         case .classic, .silencePaused:
-            return charOffsetForWordProgress(timerWordProgress)
+            return content.readingTimeline.characterOffset(for: speechRecognizer.playback.characterProgress)
         }
     }
 
@@ -202,11 +187,12 @@ struct ExternalDisplayView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if NotchSettings.shared.showElapsedTime {
-                ElapsedTimeView(fontSize: 24)
-                    .padding(.top, 20)
-                    .padding(.trailing, 40)
+            HStack(spacing: 12) {
+                paceStatus
+                if NotchSettings.shared.showElapsedTime { ElapsedTimeView(fontSize: 24) }
             }
+            .padding(.top, 20)
+            .padding(.trailing, 40)
         }
         .scaleEffect(x: mirrorAxis?.scaleX ?? 1, y: mirrorAxis?.scaleY ?? 1)
         .animation(.easeInOut(duration: 0.5), value: isDone)
@@ -224,22 +210,22 @@ struct ExternalDisplayView: View {
         }
         .onDisappear { cancelCountdown() }
         .onReceive(scrollTimer) { _ in
-            // Secondary displays observe the primary clock.
-            guard handlesAutoNextPage, !isDone, !isUserScrolling, !speechRecognizer.playback.isPaused else { return }
-            let speed = NotchSettings.shared.scrollSpeed // words per second
-            switch listeningMode {
-            case .classic:
-                timerWordProgress += speed * 0.05
-            case .silencePaused:
-                if speechRecognizer.isListening && speechRecognizer.isSpeaking {
-                    timerWordProgress += speed * 0.05
+            let running = !isDone && !isUserScrolling && !speechRecognizer.playback.isPaused && {
+                switch listeningMode {
+                case .classic: true
+                case .silencePaused: speechRecognizer.isListening && speechRecognizer.isSpeaking
+                case .wordTracking: false
                 }
-            case .wordTracking:
-                break
-            }
+            }()
+            speechRecognizer.playback.advance(
+                timeline: content.readingTimeline,
+                cpm: Double(NotchSettings.shared.readingCPM),
+                now: ProcessInfo.processInfo.systemUptime,
+                running: running
+            )
         }
         .onChange(of: content.currentPageIndex) { _, _ in
-            timerWordProgress = 0
+            speechRecognizer.playback.seek(to: 0)
             isUserScrolling = false
             cancelCountdown()
         }
@@ -263,18 +249,18 @@ struct ExternalDisplayView: View {
                     cueUnreadOpacity: NotchSettings.shared.cueBrightness.unreadOpacity,
                     cueReadOpacity: NotchSettings.shared.cueBrightness.readOpacity,
                     onWordTap: { charOffset in
-                        if listeningMode == .wordTracking {
-                            speechRecognizer.jumpTo(charOffset: charOffset)
-                            speechRecognizer.playback.seek(to: wordProgressForCharOffset(charOffset))
-                        } else {
-                            speechRecognizer.playback.seek(to: wordProgressForCharOffset(charOffset))
+                        content.handleWordTap(atCharacterOffset: charOffset, playback: speechRecognizer.playback) {
+                            if listeningMode == .wordTracking {
+                                speechRecognizer.jumpTo(charOffset: $0)
+                            }
                         }
                     },
                     onManualScroll: { scrolling, newProgress in
-                        isUserScrolling = scrolling
-                        if !scrolling {
-                            speechRecognizer.playback.seek(to: max(0, min(Double(words.count), newProgress)))
-                        }
+                        content.handleManualScroll(
+                            isScrolling: scrolling,
+                            toWordProgress: newProgress,
+                            playback: speechRecognizer.playback
+                        )
                     },
                     smoothScroll: listeningMode != .wordTracking,
                     smoothWordProgress: timerWordProgress,

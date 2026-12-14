@@ -13,7 +13,7 @@ final class AppModel {
         static let mirrorEnabled = "ios.mirrorEnabled"
         static let mirrorAxis = "ios.mirrorAxis"
         static let readingPosition = "ios.readingPosition"
-        static let scrollSpeed = "ios.scrollSpeed"
+        static let scrollSpeed = "ios.charactersPerMinute"
         static let fontFamily = "ios.fontFamily"
         static let fontSize = "ios.fontSize"
         static let textColor = "ios.textColor"
@@ -77,7 +77,15 @@ final class AppModel {
             rawValue: defaults.string(forKey: Key.readingPosition) ?? ""
         ) ?? .nearCamera
         let savedSpeed = defaults.double(forKey: Key.scrollSpeed)
-        scrollSpeed = savedSpeed > 0 ? savedSpeed : 3
+        let legacySpeed = defaults.double(forKey: "ios.scrollSpeed")
+        if savedSpeed.isFinite, savedSpeed > 0 {
+            scrollSpeed = Double(ReadingPace(charactersPerMinute: Int(min(3000, savedSpeed))).charactersPerMinute)
+        } else {
+            let migrated = legacySpeed.isFinite && legacySpeed > 0
+                ? Double(ReadingPace(legacyWordsPerSecond: legacySpeed).charactersPerMinute) : 700
+            scrollSpeed = migrated
+            defaults.set(migrated, forKey: Key.scrollSpeed)
+        }
         fontFamily = PromptFontFamily(rawValue: defaults.string(forKey: Key.fontFamily) ?? "") ?? .sans
         fontSize = PromptFontSize(rawValue: defaults.string(forKey: Key.fontSize) ?? "") ?? .lg
         textColor = PromptColorPreset(rawValue: defaults.string(forKey: Key.textColor) ?? "") ?? .white

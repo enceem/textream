@@ -171,15 +171,33 @@ struct NotchPreviewContent: View {
     So keep your pace steady, trust the story, and bring the message home. Thank you for listening. [nod]
     """
     private static let previewWords = splitTextIntoWords(previewText)
+    private static let previewTimeline = ReadingTimeline(previewWords.joined(separator: " "))
     private static let paragraphBreaks = paragraphBreakWordIndices(in: previewText)
     private static let wordTrackingAnchorWordIndex = 18
     private static let highlightedCount = previewWords
         .prefix(wordTrackingAnchorWordIndex)
         .reduce(0) { $0 + $1.count + 1 }
 
-    @State private var previewWordProgress = 0.0
+    @State private var previewCharacterProgress = 0.0
     @State private var previewCycle = 0
+    @State private var previewLastTick: TimeInterval?
     private let scrollTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
+
+    private var previewWordProgress: Double {
+        Self.previewTimeline.wordProgress(for: previewCharacterProgress)
+    }
+
+    static func advancePreview(
+        progress: Double,
+        elapsed: TimeInterval,
+        cpm: Int,
+        timeline: ReadingTimeline
+    ) -> (progress: Double, didWrap: Bool) {
+        guard !timeline.isEmpty else { return (0, true) }
+        let increment = ReadingPace(charactersPerMinute: cpm).progress(after: elapsed, in: timeline)
+        let next = max(0, progress.isFinite ? progress : 0) + increment
+        return next >= Double(timeline.count) ? (0, true) : (next, false)
+    }
 
     // Phase 1: corners flatten (0=concave, 1=squared)
     @State private var cornerPhase: CGFloat = 0
@@ -257,6 +275,14 @@ struct NotchPreviewContent: View {
                 VStack(spacing: 0) {
                     HStack {
                         Spacer()
+                            ReadingPaceStatusView(
+                                cpm: settings.readingCPM,
+                                isMeasured: false,
+                                timeline: Self.previewTimeline,
+                                progress: previewCharacterProgress,
+                                fontSize: 9
+                            )
+                            .padding(.trailing, 8)
                         if settings.showElapsedTime {
                             ElapsedTimeView(fontSize: 11)
                                 .padding(.trailing, 12)
@@ -328,21 +354,30 @@ struct NotchPreviewContent: View {
             let isFloating = settings.overlayMode == .floating
             cornerPhase = isFloating ? 1 : 0
             offsetPhase = isFloating ? 1 : 0
+            previewLastTick = ProcessInfo.processInfo.systemUptime
         }
         .onReceive(scrollTimer) { _ in
             guard settings.listeningMode != .wordTracking else { return }
-            let wordCount = Double(Self.previewWords.count)
-            let nextProgress = previewWordProgress + settings.scrollSpeed * 0.05
-            if nextProgress >= wordCount {
-                previewWordProgress = 0
+            let now = ProcessInfo.processInfo.systemUptime
+            defer { previewLastTick = now }
+            guard let previous = previewLastTick else { return }
+            let result = Self.advancePreview(
+                progress: previewCharacterProgress,
+                elapsed: now - previous,
+                cpm: settings.readingCPM,
+                timeline: Self.previewTimeline
+            )
+            if result.didWrap {
+                previewCharacterProgress = result.progress
                 previewCycle &+= 1
             } else {
-                previewWordProgress = nextProgress
+                previewCharacterProgress = result.progress
             }
         }
         .onChange(of: readingPreviewLayoutIdentity) { _, _ in
-            previewWordProgress = 0
+            previewCharacterProgress = 0
             previewCycle &+= 1
+            previewLastTick = ProcessInfo.processInfo.systemUptime
         }
     }
 }
@@ -882,28 +917,52 @@ struct SettingsView: View {
                     Divider()
 
                     VStack(alignment: .leading, spacing: 6) {
+                        let currentTimeline = ReadingTimeline(TextreamService.shared.currentPageText)
                         HStack {
-                            Text("Scroll Speed")
+                            Text("Reading Pace")
                                 .font(.system(size: 13, weight: .medium))
                             Spacer()
-                            Text(String(format: "%.1f words/s", settings.scrollSpeed))
-                                .font(.system(size: 12, weight: .regular, design: .monospaced))
+                            Text("\(settings.readingCPM) CPM")
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary)
                         }
+                        Picker("Pace preset", selection: Binding(
+                            get: {
+                                ReadingPace.Preset.allCases.first(where: { $0.cpm == settings.readingCPM })?.cpm ?? 0
+                            },
+                            set: { value in
+                                if let preset = ReadingPace.Preset.allCases.first(where: { $0.cpm == value }) {
+                                    settings.readingCPM = preset.cpm
+                                }
+                            }
+                        )) {
+                            Text("Custom").tag(0)
+                            ForEach(ReadingPace.Preset.allCases) { preset in
+                                Text(preset.name).tag(preset.cpm)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
                         Slider(
-                            value: $settings.scrollSpeed,
-                            in: 0.5...8,
-                            step: 0.5
+                            value: Binding(
+                                get: { Double(settings.readingCPM) },
+                                set: { settings.readingCPM = Int($0.rounded()) }
+                            ),
+                            in: Double(ReadingPace.minimumCPM)...Double(ReadingPace.maximumCPM),
+                            step: Double(ReadingPace.stepCPM)
                         )
                         HStack {
-                            Text("Slower")
+                            Text("\(ReadingPace.minimumCPM) CPM")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                             Spacer()
-                            Text("Faster")
+                            Text("\(ReadingPace.maximumCPM) CPM")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                         }
+                        Text("Estimated duration for this page · \(ReadingPaceStatusView.format(settings.readingPace.duration(for: currentTimeline)))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -1616,7 +1675,7 @@ struct SettingsView: View {
         settings.externalScreenID = 0
         settings.mirrorAxis = .horizontal
         settings.listeningMode = .wordTracking
-        settings.scrollSpeed = 3
+        settings.readingCPM = ReadingPace.Preset.presentation.cpm
         settings.showElapsedTime = true
         settings.hideFromScreenShare = true
         settings.keepScreenAwake = false
