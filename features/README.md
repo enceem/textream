@@ -30,7 +30,7 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-The release suite checks that workflow steps pass versions through environment variables. The coverage gate counts changed executable lines separately for macOS and iOS, including shared Swift sources in both.
+The release suite runs on Ubuntu and checks that workflow steps pass versions through environment variables. The two native jobs run on Intel macOS 26 runners with the image's default Xcode. The iOS job uses the latest installed iPhone 17 Pro simulator runtime. Each platform must cover at least 80% of changed executable lines, including shared Swift sources in both.
 
 The marker scenarios in [text_markers.feature](text_markers.feature) describe cross-platform behavior. Native tests cover range editing, undo, color changes, projection, persistence, progress styling and Director locking. The browser interactions and physical display checks remain manual. Camera, microphone and Photos behavior require device validation.
 

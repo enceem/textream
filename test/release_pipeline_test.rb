@@ -107,6 +107,21 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
       "PR checks must not publish a release")
   end
 
+  def test_release_acceptance_uses_linux_and_native_jobs_use_intel_macos
+    ci = File.read(File.join(ROOT, ".github/workflows/ci.yml"))
+    release_job = ci[/^  release-acceptance:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+    macos_job = ci[/^  macos-tests:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+    ios_job = ci[/^  ios-tests:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+
+    assert_includes release_job, "runs-on: ubuntu-24.04"
+    assert_includes macos_job, "runs-on: macos-26-intel"
+    assert_includes ios_job, "runs-on: macos-26-intel"
+    assert_includes macos_job, "xcodebuild -version"
+    assert_includes ios_job, "xcodebuild -version"
+    refute_includes ios_job, "Xcode_26.0.app"
+    assert_includes ios_job, "name=iPhone 17 Pro,OS=latest"
+  end
+
   def test_platform_test_jobs_collect_and_gate_their_own_coverage
     ci_path = File.join(ROOT, ".github/workflows/ci.yml")
     ci = File.read(ci_path)
