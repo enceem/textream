@@ -396,10 +396,18 @@ struct SettingsView: View {
     @State private var selectedTab: SettingsTab
     @State private var showResetConfirmation = false
     @State private var guidanceTestEngine: SpeechEngine?
+    private let inputDevicesProvider: () -> [AudioInputDevice]
 
-    init(settings: NotchSettings, initialTab: SettingsTab = .appearance) {
+    init(
+        settings: NotchSettings,
+        initialTab: SettingsTab = .appearance,
+        inputDevicesProvider: @escaping () -> [AudioInputDevice] = {
+            AudioInputDevice.allInputDevices()
+        }
+    ) {
         self.settings = settings
         _selectedTab = State(initialValue: initialTab)
+        self.inputDevicesProvider = inputDevicesProvider
     }
 
     var body: some View {
@@ -902,7 +910,7 @@ struct SettingsView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear { availableMics = AudioInputDevice.allInputDevices() }
+        .onAppear { availableMics = inputDevicesProvider() }
     }
 
     @State private var availableMics: [AudioInputDevice] = []

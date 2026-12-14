@@ -106,7 +106,11 @@ final class ModelIntegrationTests: XCTestCase {
             XCTAssertEqual(ListeningMode.wordTracking.recognitionEngine(selected: engine), engine)
             XCTAssertNil(ListeningMode.classic.recognitionEngine(selected: engine))
             XCTAssertNil(ListeningMode.silencePaused.recognitionEngine(selected: engine))
-            let host = NSHostingView(rootView: SettingsView(settings: settings, initialTab: .guidance))
+            let host = NSHostingView(rootView: SettingsView(
+                settings: settings,
+                initialTab: .guidance,
+                inputDevicesProvider: { [] }
+            ))
             host.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
             host.layoutSubtreeIfNeeded()
             XCTAssertGreaterThanOrEqual(host.fittingSize.height, 500)

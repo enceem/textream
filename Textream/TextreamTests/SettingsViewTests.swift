@@ -22,16 +22,32 @@ final class SettingsViewTests: XCTestCase {
         let settings = NotchSettings()
         settings.overlayMode = .fullscreen
         settings.listeningMode = .wordTracking
-        let wordTrackingGuidance = host(SettingsView(settings: settings, initialTab: .guidance))
+        let wordTrackingGuidance = host(SettingsView(
+            settings: settings,
+            initialTab: .guidance,
+            inputDevicesProvider: { [] }
+        ))
 
         settings.listeningMode = .classic
-        let classicGuidance = host(SettingsView(settings: settings, initialTab: .guidance))
+        let classicGuidance = host(SettingsView(
+            settings: settings,
+            initialTab: .guidance,
+            inputDevicesProvider: { [] }
+        ))
 
         settings.externalDisplayMode = .mirror
-        let mirroredExternalDisplay = host(SettingsView(settings: settings, initialTab: .external))
+        let mirroredExternalDisplay = host(SettingsView(
+            settings: settings,
+            initialTab: .external,
+            inputDevicesProvider: { [] }
+        ))
 
         settings.externalDisplayMode = .off
-        let disabledExternalDisplay = host(SettingsView(settings: settings, initialTab: .external))
+        let disabledExternalDisplay = host(SettingsView(
+            settings: settings,
+            initialTab: .external,
+            inputDevicesProvider: { [] }
+        ))
 
         for hostedView in [
             wordTrackingGuidance,

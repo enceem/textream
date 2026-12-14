@@ -259,7 +259,8 @@ class SpeechRecognizer {
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var audioEngine = AVAudioEngine()
+    @ObservationIgnored private lazy var audioEngine = AVAudioEngine()
+    @ObservationIgnored private var audioTapInstalled = false
     private var sourceText: String = ""
     private var sourceCharacters: [Character] = []
     private var annotationRanges: [Range<Int>] = []
@@ -551,10 +552,13 @@ class SpeechRecognizer {
     }
 
     private func cleanupAudioEngine() {
-        if audioEngine.isRunning {
-            audioEngine.stop()
+        if audioTapInstalled {
+            if audioEngine.isRunning {
+                audioEngine.stop()
+            }
+            audioEngine.inputNode.removeTap(onBus: 0)
+            audioTapInstalled = false
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
     }
 
     private func cleanupRecognition() {
@@ -636,6 +640,7 @@ class SpeechRecognizer {
         // AVAudioEngine caches the device format internally and reset() alone
         // does not reliably flush it after a mic switch.
         audioEngine = AVAudioEngine()
+        audioTapInstalled = false
         suppressConfigChange = false
 
         // Set selected microphone if configured
@@ -758,9 +763,6 @@ class SpeechRecognizer {
             self.restartRecognition()
         }
 
-        // Belt-and-suspenders: ensure no stale tap exists before installing
-        inputNode.removeTap(onBus: 0)
-
         let waveformFrameInterval = AVAudioFrameCount(
             max(1, tapFormat.sampleRate / waveformUpdatesPerSecond)
         )
@@ -793,6 +795,7 @@ class SpeechRecognizer {
                 self.recordAudioLevel(level)
             }
         }
+        audioTapInstalled = true
 
         if let speechRecognizer, let recognitionRequest {
             recognitionGeneration &+= 1

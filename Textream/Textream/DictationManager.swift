@@ -50,7 +50,8 @@ class DictationManager {
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var audioEngine = AVAudioEngine()
+    @ObservationIgnored private lazy var audioEngine = AVAudioEngine()
+    @ObservationIgnored private var audioTapInstalled = false
     private var configurationChangeObserver: Any?
     private var suppressConfigChange: Bool = false
     private var pendingRestart: DispatchWorkItem?
@@ -257,10 +258,13 @@ class DictationManager {
         requestLock.unlock()
         recognitionTask?.cancel()
         recognitionTask = nil
-        if audioEngine.isRunning {
-            audioEngine.stop()
+        if audioTapInstalled {
+            if audioEngine.isRunning {
+                audioEngine.stop()
+            }
+            audioEngine.inputNode.removeTap(onBus: 0)
+            audioTapInstalled = false
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
     }
 
     private func beginRecognition() {
@@ -276,6 +280,7 @@ class DictationManager {
         guard shouldRecord, sessionGeneration == expectedSessionGeneration else { return }
 
         audioEngine = AVAudioEngine()
+        audioTapInstalled = false
         suppressConfigChange = false
 
         // Set selected microphone if configured
@@ -360,8 +365,6 @@ class DictationManager {
             self.restartRecognition()
         }
 
-        inputNode.removeTap(onBus: 0)
-
         let waveformFrameInterval = AVAudioFrameCount(max(1, tapFormat.sampleRate / 20.0))
         var framesSinceWaveformUpdate = waveformFrameInterval
 
@@ -392,6 +395,7 @@ class DictationManager {
                 }
             }
         }
+        audioTapInstalled = true
 
         if let speechRecognizer, let recognitionRequest {
             recognitionGeneration &+= 1
