@@ -385,8 +385,13 @@ struct SettingsView: View {
     @Bindable var settings: NotchSettings
     @Environment(\.dismiss) private var dismiss
     @State private var previewController = NotchPreviewController()
-    @State private var selectedTab: SettingsTab = .appearance
+    @State private var selectedTab: SettingsTab
     @State private var showResetConfirmation = false
+
+    init(settings: NotchSettings, initialTab: SettingsTab = .appearance) {
+        self.settings = settings
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -435,13 +440,17 @@ struct SettingsView: View {
                 case .appearance:
                     appearanceTab
                 case .guidance:
-                    guidanceTab
+                    ScrollView(.vertical) {
+                        guidanceTab
+                    }
                 case .reading:
                     readingTab
                 case .teleprompter:
                     teleprompterTab
                 case .external:
-                    externalTab
+                    ScrollView(.vertical) {
+                        externalTab
+                    }
                 case .browser:
                     browserTab
                 case .director:
@@ -469,10 +478,9 @@ struct SettingsView: View {
                 }
                 .padding(12)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 500)
-        .frame(minHeight: 280, maxHeight: 500)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial)
         .alert("Reset All Settings?", isPresented: $showResetConfirmation) {
             Button("Cancel", role: .cancel) { }
@@ -534,7 +542,7 @@ struct SettingsView: View {
     // MARK: - Appearance Tab
 
     private var appearanceTab: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 // Font Family
                 Text("Font")
@@ -802,6 +810,19 @@ struct SettingsView: View {
                 }
             }
 
+            if settings.listeningMode != .classic {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Microphone and Teams")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Allow Textream in System Settings → Privacy & Security → Microphone. Select the intended input in Textream and the same device in Teams → Settings → Devices. Check the microphone mute switch and level. If audio reaches Textream but words are not recognized, verify Speech Language and reduce background noise. Silence alone cannot show whether another app has exclusive access.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             if settings.listeningMode != .wordTracking {
                 Divider()
 
@@ -831,7 +852,6 @@ struct SettingsView: View {
                 }
             }
 
-            Spacer()
         }
         .padding(16)
         .onAppear { availableMics = AudioInputDevice.allInputDevices() }
@@ -842,7 +862,7 @@ struct SettingsView: View {
     // MARK: - Reading Tab
 
     private var readingTab: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -908,7 +928,7 @@ struct SettingsView: View {
     @State private var overlayScreens: [NSScreen] = []
 
     private var teleprompterTab: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 // Overlay mode picker
                 Picker("", selection: $settings.overlayMode) {
@@ -1179,7 +1199,6 @@ struct SettingsView: View {
                     emptyMessage: "No external displays detected. Connect a display or enable Sidecar."
                 )
             }
-            Spacer()
         }
         .padding(16)
         .onAppear { refreshScreens() }
@@ -1191,7 +1210,7 @@ struct SettingsView: View {
     @State private var showAdvanced: Bool = false
 
     private var browserTab: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 14) {
             Text("Scan the QR code or open the URL with your iPhone, Android or TV browser on the same Wi-Fi network.")
                 .font(.system(size: 11))
@@ -1305,7 +1324,7 @@ struct SettingsView: View {
     @State private var showDirectorAdvanced: Bool = false
 
     private var directorTab: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 14) {
             Text("Director Mode lets a remote person control your teleprompter script in real-time via a web browser. The editor will be disabled while active.")
                 .font(.system(size: 11))

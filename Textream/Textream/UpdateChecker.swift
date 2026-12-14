@@ -10,8 +10,8 @@ import AppKit
 class UpdateChecker {
     static let shared = UpdateChecker()
 
-    private let repoOwner = "f"
-    private let repoName = "textream"
+    // Set to "owner/repository" to opt direct-download builds into GitHub updates.
+    static let repository: String? = nil
 
     private var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
@@ -19,7 +19,8 @@ class UpdateChecker {
 
     /// Check GitHub for the latest release and prompt the user if an update is available.
     func checkForUpdates(silent: Bool = false) {
-        let urlString = "https://api.github.com/repos/\(repoOwner)/\(repoName)/releases/latest"
+        guard let repository = Self.repository else { return }
+        let urlString = "https://api.github.com/repos/\(repository)/releases/latest"
         guard let url = URL(string: urlString) else { return }
 
         var request = URLRequest(url: url)

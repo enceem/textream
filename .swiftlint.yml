@@ -1,0 +1,16 @@
+only_rules:
+  - comma
+  - colon
+  - control_statement
+  - empty_count
+  - force_cast
+  - force_try
+  - opening_brace
+  - return_arrow_whitespace
+  - trailing_whitespace
+  - vertical_whitespace
+  - duplicate_imports
+  - unused_import
+
+trailing_whitespace:
+  ignores_empty_lines: true

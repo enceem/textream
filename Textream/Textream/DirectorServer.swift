@@ -11,6 +11,9 @@ import Network
 // MARK: - Director State (App → Web)
 
 struct DirectorState: Codable {
+    var sourceText: String?
+    var markers: [TextMarker]?
+    var readUTF16: Int?
     let words: [String]
     let highlightedCharCount: Int
     let totalCharCount: Int
@@ -26,6 +29,7 @@ struct DirectorState: Codable {
 // MARK: - Director Command (Web → App)
 
 struct DirectorCommand: Codable {
+    var markers: [TextMarker]?
     let type: String          // "setText", "updateText", "stop"
     let text: String?
     let readCharCount: Int?
@@ -55,9 +59,45 @@ class DirectorServer {
     private var contentActive: Bool = false
     private var lastBroadcastState: Data?
 
+    private(set) var sourceText = ""
+    private(set) var markers: [TextMarker] = []
+    private var boundaries = [0]
+
+    func setSource(_ source: String, markers: [TextMarker]) {
+        self.sourceText = source
+        self.markers = markers
+        // Recognition counts graphemes in joined words. DOM ranges use raw UTF-16.
+        boundaries = [0]
+        var cursor = source.startIndex
+        for (id, word) in splitTextIntoWords(source).enumerated() {
+            guard let match = source.range(of: word, options: .literal, range: cursor..<source.endIndex) else { break }
+            var offset = match.lowerBound.utf16Offset(in: source)
+            if id > 0 { boundaries.append(offset) }
+            for character in word {
+                offset += character.utf16.count
+                boundaries.append(offset)
+            }
+            cursor = match.upperBound
+        }
+    }
+
+    func boundary(_ count: Int) -> Int {
+        boundaries[min(max(0, count), boundaries.count - 1)]
+    }
+
+    func editedMarkers(text: String, incoming: [TextMarker]?, locked: Int) -> [TextMarker]? {
+        let end = boundary(locked)
+        let prefix = NSRange(location: 0, length: end)
+        guard let range = Range(prefix, in: text), let original = Range(prefix, in: sourceText),
+              text[range] == sourceText[original] else { return nil }
+        let suffix = NSRange(location: end, length: text.utf16.count - end)
+        let updated = incoming?.validated(in: text) ?? markers.editing(from: sourceText, to: text)
+        return markers.compactMap { $0.clipped(to: prefix) } + updated.compactMap { $0.clipped(to: suffix) }
+    }
+
     // Callbacks
-    var onSetText: ((String) -> Void)?
-    var onUpdateText: ((String, Int) -> Void)?
+    var onSetText: ((String, [TextMarker]) -> Void)?
+    var onUpdateText: ((String, Int, [TextMarker]?) -> Void)?
     var onStop: (() -> Void)?
 
     var httpPort: UInt16 { NotchSettings.shared.directorServerPort }
@@ -218,6 +258,7 @@ class DirectorServer {
             if !self.authenticatedConnections.contains(connId) {
                 if command.type == "auth", command.text == self.authToken {
                     self.authenticatedConnections.insert(connId)
+                    self.lastBroadcastState = nil
                 } else {
                     conn.cancel()
                 }
@@ -227,11 +268,12 @@ class DirectorServer {
             switch command.type {
             case "setText":
                 if let text = command.text {
-                    self.onSetText?(text)
+                    self.onSetText?(text, command.markers ?? [])
                 }
             case "updateText":
                 if let text = command.text, let readCharCount = command.readCharCount {
-                    self.onUpdateText?(text, readCharCount)
+                    self.onUpdateText?(text, readCharCount, command.markers)
+                    self.lastBroadcastState = nil
                 }
             case "stop":
                 self.onStop?()
@@ -266,6 +308,9 @@ class DirectorServer {
         let isDone = totalCharCount > 0 && effective >= totalCharCount
 
         let state = DirectorState(
+            sourceText: sourceText,
+            markers: markers,
+            readUTF16: boundary(effective),
             words: words,
             highlightedCharCount: effective,
             totalCharCount: totalCharCount,
@@ -336,6 +381,10 @@ class DirectorServer {
         #progress-text{font-size:13px;font-weight:600;color:rgba(255,255,255,0.4);
           font-variant-numeric:tabular-nums}
 
+        #palette{display:flex;gap:6px;padding:6px 12px;flex-wrap:wrap}
+        #palette button{border:1px solid #ffffff44;color:white;border-radius:9px;min-width:30px;
+          height:32px;background:#292933;font-size:17px;cursor:pointer}
+        #palette button:focus-visible{outline:2px solid white}
         /* Editor area */
         #editor-wrap{flex:1;overflow:hidden;position:relative}
         #editor-container{height:100%;overflow-y:auto;padding:20px;
@@ -417,11 +466,12 @@ class DirectorServer {
           <div id="progress-text"></div>
         </div>
 
+        <div id="palette" role="toolbar" aria-label="Highlight selection"></div>
         <div id="editor-wrap">
           <div id="editor-container">
             <div id="read-text"></div>
             <div id="read-divider"></div>
-            <div id="edit-text" contenteditable="true" data-placeholder="Type or paste your script here…" spellcheck="false"></div>
+            <div id="edit-text" contenteditable="plaintext-only" data-placeholder="Type or paste your script here…" spellcheck="false"></div>
           </div>
         </div>
 
@@ -465,6 +515,8 @@ class DirectorServer {
           const doneEl=document.getElementById('done-overlay');
 
           if(!s.isActive){
+            updateReadBoundary(0);
+            lastReadCount=0;
             isActive=false;
             isRunning=false;
             updateGoButton();
@@ -493,7 +545,20 @@ class DirectorServer {
 
           // Update read boundary
           lastReadCount=s.highlightedCharCount;
-          updateReadBoundary(s.highlightedCharCount);
+          if(!pending && s.sourceText!==undefined && !composing){
+            const incoming=s.markers||[];
+            const same=marks.length===incoming.length && marks.every((m,i)=>
+              m.start===incoming[i].start && m.length===incoming[i].length && m.color===incoming[i].color);
+            if(source!==s.sourceText || !same){
+              source=s.sourceText;
+              marks=incoming;
+              undo.length=redo.length=0;
+              draw();
+            }
+          }
+          if(!composing && (s.sourceText===undefined || s.sourceText===source)){
+            updateReadBoundary(s.readUTF16??s.highlightedCharCount);
+          }
 
           // Waveform
           const wf=document.getElementById('waveform'),
@@ -511,52 +576,160 @@ class DirectorServer {
         }
 
         /* ---- read boundary ---- */
-        function normalizeDirectorText(text){
-          return text.replace(/\\r\\n?/g,'\\n')
-            .replace(/[^\\S\\n]+/g,' ')
-            .replace(/ *\\n(?:[^\\S\\n]*\\n)* */g,'\\n')
-            .trim();
+        const editor=document.getElementById('edit-text'), read=document.getElementById('read-text');
+        const palette=document.getElementById('palette');
+        const colors={yellow:'#ffdc00',green:'#34c759',blue:'#389bff',pink:'#ff3980',orange:'#ff9500',purple:'#b870ff'};
+        let source='',marks=[],pending=null,composing=false,before=null;
+        const undo=[],redo=[];
+        function snapshot(){return {source,marks}}
+        function remember(){
+          undo.push(snapshot());
+          if(undo.length>100)undo.shift();
+          redo.length=0;
         }
-        function getText(el){
-          return el.innerText||el.textContent||'';
+        function restore(from,to){
+          const entry=from.at(-1);
+          if(!entry || !entry.source.startsWith(lockedReadText))return;
+          to.push(snapshot());
+          const at=lockedReadText.length;
+          marks=[...clip(marks,0,at),...clip(entry.marks,at,entry.source.length)];
+          source=entry.source;
+          from.pop();
+          draw();sync();
         }
-        function getFullText(){
-          const editEl=document.getElementById('edit-text');
-          return normalizeDirectorText(lockedReadText+getText(editEl));
+        function clip(list,a,b,delta=0){
+          return list.flatMap(m=>{
+            const start=Math.max(a,m.start),end=Math.min(b,m.start+m.length);
+            return start<end?[{start:start+delta,length:end-start,color:m.color}]:[];
+          });
         }
-
-        function updateReadBoundary(charCount){
-          if(charCount<=0)return;
-          const fullText=getFullText();
-          if(charCount>fullText.length)charCount=fullText.length;
-
-          const readPart=fullText.substring(0,charCount);
-          const editPart=fullText.substring(charCount);
-
-          const readEl=document.getElementById('read-text');
-          const editEl=document.getElementById('edit-text');
-          const divider=document.getElementById('read-divider');
-
-          lockedReadText=readPart;
-          readEl.textContent=readPart;
-          divider.classList.toggle('visible',readPart.length>0);
-
-          // Only update edit if content actually changed (preserve cursor)
-          if(editEl.textContent!==editPart){
-            editEl.textContent=editPart;
+        function selection(){
+          const sel=getSelection();
+          if(!sel.rangeCount)return null;
+          const r=sel.getRangeAt(0);
+          if(!editor.contains(r.commonAncestorContainer))return null;
+          const prefix=r.cloneRange();
+          prefix.selectNodeContents(editor);
+          prefix.setEnd(r.startContainer,r.startOffset);
+          const start=lockedReadText.length+prefix.toString().length;
+          return [start,start+r.toString().length];
+        }
+        function paint(color){
+          const range=selection();
+          if(!range || range[0]===range[1])return;
+          const [a,b]=range;
+          remember();
+          marks=[...clip(marks,0,a),...(color?[{start:a,length:b-a,color}]:[]),...clip(marks,b,source.length)];
+          draw(range);sync();
+        }
+        function button(title,label,action,fill){
+          const btn=document.createElement('button');
+          btn.title=title;btn.setAttribute('aria-label',title);btn.textContent=label;
+          if(fill)btn.style.backgroundColor=fill;
+          btn.onpointerdown=e=>e.preventDefault();
+          btn.onclick=action;
+          palette.append(btn);
+        }
+        for(const [name,fill] of Object.entries(colors))button('Highlight '+name,'',()=>paint(name),fill);
+        button('Remove highlight','×',()=>paint(null));
+        button('Undo','↶',()=>restore(undo,redo));
+        button('Redo','↷',()=>restore(redo,undo));
+        function renderPart(el,a,b,alpha){
+          el.replaceChildren();
+          let pos=a;
+          for(const m of clip(marks,a,b)){
+            el.append(source.slice(pos,m.start));
+            const span=document.createElement('span');
+            span.style.backgroundColor=colors[m.color]+alpha;
+            pos=m.start+m.length;
+            span.textContent=source.slice(m.start,pos);
+            el.append(span);
           }
+          el.append(source.slice(pos,b));
+          el.normalize();
         }
+        function draw(saved=selection()){
+          const n=lockedReadText.length;
+          renderPart(read,0,n,'29');
+          renderPart(editor,n,source.length,'66');
+          document.getElementById('read-divider').classList.toggle('visible',n>0);
+          if(!saved)return;
+          function point(offset){
+            let rest=Math.max(0,Math.min(offset,source.length)-n);
+            const walk=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
+            while(walk.nextNode()){
+              if(rest<=walk.currentNode.length)return [walk.currentNode,rest];
+              rest-=walk.currentNode.length;
+            }
+            return [editor,0];
+          }
+          getSelection().setBaseAndExtent(...point(saved[0]),...point(saved[1]));
+        }
+        function updateReadBoundary(count){
+          const next=source.slice(0,count);
+          if(next===lockedReadText)return;
+          const saved=selection();
+          lockedReadText=next;
+          draw(saved);
+        }
+        function sync(){
+          clearTimeout(pending);
+          pending=null;
+          if(!isRunning)return;
+          pending=setTimeout(()=>{
+            pending=null;
+            if(isRunning)send({type:'updateText',text:source,markers:marks,readCharCount:lastReadCount});
+          },250);
+        }
+        editor.addEventListener('keydown',e=>{
+          if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){
+            e.preventDefault();
+            if(e.shiftKey)restore(redo,undo);else restore(undo,redo);
+          }
+        });
+        editor.addEventListener('beforeinput',e=>{
+          if(e.inputType==='historyUndo'||e.inputType==='historyRedo'){
+            e.preventDefault();
+            if(e.inputType==='historyUndo')restore(undo,redo);else restore(redo,undo);
+          }else if(!composing)before=selection();
+        });
+        editor.addEventListener('compositionstart',()=>{before=selection();composing=true});
+        editor.addEventListener('compositionend',()=>{composing=false;edited()});
+        function edited(){
+          if(composing)return;
+          const next=lockedReadText+editor.innerText;
+          if(next===source)return;
+          remember();
+          const delta=next.length-source.length;
+          let a=before?.[0]??lockedReadText.length,b=before?.[1]??a;
+          if(b+delta<a || next.slice(0,a)!==source.slice(0,a) || next.slice(b+delta)!==source.slice(b)){
+            b=before?.[1]??source.length;
+            if(source.slice(b)!==next.slice(b+delta))b=source.length;
+            while(b>lockedReadText.length && b+delta>lockedReadText.length && source[b-1]===next[b+delta-1])b--;
+            a=lockedReadText.length;
+            while(a<Math.min(b,b+delta) && next[a]===source[a])a++;
+          }
+          const inner=marks.find(m=>m.start<=a && m.start+m.length>=b &&
+            (m.start<a || m.start+m.length>b) && (a!==b || (m.start<a && m.start+m.length>b)));
+          marks=[...clip(marks,0,a),...(inner && b+delta>a?[{start:a,length:b+delta-a,color:inner.color}]:[]),
+            ...clip(marks,b,source.length,delta)];
+          source=next;
+          before=null;
+          draw([b+delta,b+delta]);sync();
+        }
+        editor.addEventListener('input',edited);
 
         /* ---- go/stop ---- */
         function toggleGo(){
           if(isRunning){
+            clearTimeout(pending);pending=null;updateReadBoundary(0);lastReadCount=0;
             send({type:'stop'});
             isRunning=false;
             updateGoButton();
           } else {
-            const fullText=getFullText();
+            const fullText=source;
             if(!fullText.trim())return;
-            send({type:'setText',text:fullText});
+            send({type:'setText',text:fullText,markers:marks});
             isRunning=true;
             updateGoButton();
           }
@@ -573,19 +746,10 @@ class DirectorServer {
           }
         }
 
-        /* ---- live edit ---- */
-        let editDebounce=null;
-        document.getElementById('edit-text').addEventListener('input',function(){
-          if(!isRunning)return;
-          clearTimeout(editDebounce);
-          editDebounce=setTimeout(()=>{
-            const fullText=getFullText();
-            send({type:'updateText',text:fullText,readCharCount:lastReadCount});
-          },300);
-        });
-
         /* ---- reset ---- */
         function resetAll(){
+          clearTimeout(pending);pending=null;
+          source='';marks=[];undo.length=redo.length=0;
           document.getElementById('done-overlay').classList.remove('show');
           document.getElementById('read-text').textContent='';
           document.getElementById('edit-text').textContent='';

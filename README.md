@@ -144,10 +144,17 @@ Let someone else control your teleprompter remotely. A director can write, edit,
 - **Editor disabled** — When director mode is active, the macOS editor is replaced with a QR code overlay so the director has full control.
 - **QR code** — Scan or share the QR code from Settings or the editor overlay to connect the director instantly.
 
+### Highlighting a script
+
+Select text and open the highlighter menu on Mac, iPhone or iPad. Choose yellow, green, blue, pink, orange or purple. Select the same passage to change its color or choose **Remove Highlight**. On Mac, **⌘⇧H** applies the last color used. Undo and redo work with the editor's usual commands. Copying plain text adds no markup.
+
+The background stays visible in all three modes and fades as you read. Word Tracking still indicates the current word separately. The Mac overlay, mirrored external display and browser prompter show the same highlights. In Director, use the color buttons above the script. Only unread text can be edited or recolored during a session.
+
 ### File Support
 
 - **PowerPoint notes import** — Drop a .pptx file to extract presenter notes as pages. For Keynote or Google Slides, export to PowerPoint first.
 - **Save as .textream files** — Save your scripts as .textream files to reuse anytime. Keep your notes organized across presentations.
+- **Highlight compatibility** — Unmarked files retain the original JSON array of page strings. Saving a highlighted script writes a version 1 JSON object with a `pages` array. Each page contains `text` and `markers`. Older versions cannot open this format. To share with them, remove all highlights and save a separate copy. On iPhone and iPad, highlights are stored locally with the script.
 - **Multi-page support** — Navigate between pages with automatic advance. In follow-cursor mode, pages auto-advance with a 3-second countdown.
 
 ### Other
@@ -157,7 +164,7 @@ Let someone else control your teleprompter remotely. A director can write, edit,
 - **Pause & resume** — Go off-script, take a break, come back. The tracker picks up where you left off.
 - **Mute / unmute** — Toggle the microphone on or off from the overlay in any mode.
 - **Private by design** — No accounts, ads, analytics, or Textream-operated cloud service. Scripts and settings stay under your control. In Word Tracking mode, macOS speech recognition may send microphone audio to Apple for processing; see the [privacy policy](https://textream.net/privacy.html).
-- **Auto update checker** — Checks GitHub Releases for new versions on launch and from the Textream menu.
+- **Updates** — Direct-download builds have no update checks or update menu item by default. To enable both in a custom build, set `UpdateChecker.repository` to a GitHub repository such as `"enceem/textream"` and rebuild. Use `nil` to disable them. App Store builds use App Store updates.
 - **Open source** — MIT licensed. Contributions welcome.
 
 ## Who it's for
@@ -315,6 +322,12 @@ Replaces the current text, starts word tracking, and opens the teleprompter over
 ```
 
 Updates the full script text while preserving the confirmed read position. Set `readCharCount` to the latest `highlightedCharCount` received from Textream; do not calculate this offset independently. Textream clamps it to the Mac’s recognized count and the new script length. Keep the prefix before that offset unchanged and edit only unread text after it.
+
+#### Optional script highlights
+
+Both `setText` and `updateText` accept a sorted, non-overlapping `markers` array. Each marker has a zero-based UTF-16 `start`, positive UTF-16 `length` and a lowercase `color` from the palette above. The offsets refer to the original text including whitespace. For example, `{"start":0,"length":7,"color":"yellow"}` marks “Welcome”. Use an empty array to clear editable highlights. Omitting the field on an update preserves existing highlights as the text changes.
+
+Director state includes `sourceText`, `markers` and `readUTF16`, the locked boundary in that source. Keep sending `highlightedCharCount` as `readCharCount`. The Mac rejects edits that change the already spoken prefix and retains its colors. Browser prompter state optionally groups markers by word index with UTF-16 offsets relative to each word.
 
 #### `stop` — Stop the teleprompter
 

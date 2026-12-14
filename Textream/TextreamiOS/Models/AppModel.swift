@@ -25,6 +25,9 @@ final class AppModel {
 
     @ObservationIgnored private let defaults: UserDefaults
 
+    var markers: [TextMarker] {
+        didSet { defaults.set(try? JSONEncoder().encode(markers), forKey: "ios.markers") }
+    }
     var script: String { didSet { defaults.set(script, forKey: Key.script) } }
     var sessionMode: SessionMode { didSet { defaults.set(sessionMode.rawValue, forKey: Key.sessionMode) } }
     var cameraEnabled: Bool { didSet { defaults.set(cameraEnabled, forKey: Key.cameraEnabled) } }
@@ -47,7 +50,11 @@ final class AppModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        script = defaults.string(forKey: Key.script) ?? Self.sampleScript
+        let text = defaults.string(forKey: Key.script) ?? Self.sampleScript
+        script = text
+        markers = defaults.data(forKey: "ios.markers").flatMap {
+            try? JSONDecoder().decode([TextMarker].self, from: $0)
+        }?.validated(in: text) ?? []
         let restoredSessionMode = SessionMode(
             rawValue: defaults.string(forKey: Key.sessionMode) ?? ""
         ) ?? .read
@@ -96,6 +103,7 @@ final class AppModel {
     func configuration() -> PromptSessionConfiguration {
         PromptSessionConfiguration(
             script: script,
+            markers: markers,
             sessionMode: sessionMode,
             cameraEnabled: cameraEnabled,
             followMode: followMode,

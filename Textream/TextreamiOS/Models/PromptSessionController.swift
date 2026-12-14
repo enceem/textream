@@ -62,7 +62,7 @@ final class PromptSessionController {
 
     init(configuration: PromptSessionConfiguration) {
         self.configuration = configuration
-        prompt = PromptScript(configuration.script)
+        prompt = PromptScript(configuration.script, markers: configuration.markers)
         showsCamera = configuration.usesCamera
         let initialScrollSpeed = min(
             PromptScrollSpeedAdjustment.maximumSpeed,
@@ -290,7 +290,7 @@ final class PromptSessionController {
     func finish() async {
         if captureController.isRecording { captureController.stopRecording() }
         let deadline = Date().addingTimeInterval(12)
-        while (captureController.isRecording || captureController.isSaving), Date() < deadline {
+        while captureController.isRecording || captureController.isSaving, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(100))
         }
         shutdown()

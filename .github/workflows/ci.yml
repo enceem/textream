@@ -9,6 +9,7 @@ on:
       - "test/**"
       - "skills/**"
       - "**/*.swift"
+      - ".swiftlint.yml"
   push:
     branches:
       - master
@@ -19,6 +20,7 @@ on:
       - "test/**"
       - "skills/**"
       - "**/*.swift"
+      - ".swiftlint.yml"
 
 permissions:
   contents: read
@@ -39,8 +41,27 @@ jobs:
   macos-tests:
     name: macOS app acceptance tests
     runs-on: macos-26
+    env:
+      DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test changed-line coverage gate
+        run: ruby test/changed_line_coverage_test.rb
+      - name: Install SwiftLint
+        run: brew install swiftlint
+      - name: Lint changed Swift files
+        run: |
+          changed_files=()
+          while IFS= read -r file; do
+            changed_files+=("$file")
+          done < <(git diff --name-only --diff-filter=ACMRT "$DIFF_BASE"...HEAD -- '*.swift')
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "No changed Swift files to lint"
+          else
+            swiftlint lint --strict --config .swiftlint.yml "${changed_files[@]}"
+          fi
       - name: Run macOS acceptance suite
         run: |
           xcodebuild test \
@@ -48,14 +69,27 @@ jobs:
             -scheme Textream \
             -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Textream-macos.xcresult" \
+            -enableCodeCoverage YES \
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
+      - name: Check changed macOS production-line coverage
+        run: >-
+          ruby test/changed_line_coverage.rb
+          --base "$DIFF_BASE"
+          --result-bundle "$RUNNER_TEMP/Textream-macos.xcresult"
+          --target Textream
+          --threshold 80
 
   ios-tests:
     name: iOS app tests
     runs-on: macos-26
+    env:
+      DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.0.app/Contents/Developer
       - name: Run iOS test suite
@@ -67,5 +101,14 @@ jobs:
             -scheme TextreamiOS \
             -destination "platform=iOS Simulator,id=$DEVICE_ID" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Textream-ios.xcresult" \
+            -enableCodeCoverage YES \
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
+      - name: Check changed iOS production-line coverage
+        run: >-
+          ruby test/changed_line_coverage.rb
+          --base "$DIFF_BASE"
+          --result-bundle "$RUNNER_TEMP/Textream-ios.xcresult"
+          --target TextreamiOS
+          --threshold 80

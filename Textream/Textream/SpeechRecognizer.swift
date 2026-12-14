@@ -97,12 +97,140 @@ struct AudioInputDevice: Identifiable, Hashable {
     }
 }
 
+enum MicrophoneInputFailure: Equatable {
+    case permissionDenied
+    case unavailable
+}
+
+enum MicrophoneHealthStatus: Equatable {
+    case inactive
+    case starting
+    case permissionDenied
+    case unavailable
+    case silent
+    case audioNotRecognized
+    case receivingAudio
+
+    static let activityThreshold: CGFloat = 0.012
+    static let startupGracePeriod: TimeInterval = 2
+    static let silenceGracePeriod: TimeInterval = 3
+    static let speechRecognitionGracePeriod: TimeInterval = 5
+    static let sampleStaleInterval: TimeInterval = 1.5
+
+    var warningMessage: String? {
+        switch self {
+        case .permissionDenied:
+            return "Microphone access is denied. Allow Textream in System Settings → Privacy & Security → Microphone."
+        case .unavailable:
+            return "No microphone input is reaching Textream. Check macOS microphone permission and Textream's selected input; select the same microphone in Teams."
+        case .silent:
+            return "Textream has detected near-silent input. Check the microphone mute switch and selected input in Textream and Teams. Silence alone cannot show whether another app has exclusive access."
+        case .audioNotRecognized:
+            return "Audio is reaching Textream, but speech has not been recognized. Check the speech language, background noise, and that Textream and Teams use the intended microphone."
+        case .inactive, .starting, .receivingAudio:
+            return nil
+        }
+    }
+
+    static func classify(
+        isRequested: Bool,
+        isStarting: Bool,
+        isListening: Bool,
+        failure: MicrophoneInputFailure?,
+        hasRecentAudio: Bool,
+        isSilent: Bool,
+        expectsSpeechRecognition: Bool,
+        hasRecognizedSpeech: Bool
+    ) -> Self {
+        if let failure {
+            return failure == .permissionDenied ? .permissionDenied : .unavailable
+        }
+        guard isRequested else { return .inactive }
+        if isStarting { return .starting }
+        guard isListening, hasRecentAudio else { return .unavailable }
+        if isSilent { return .silent }
+        if expectsSpeechRecognition && !hasRecognizedSpeech { return .audioNotRecognized }
+        return .receivingAudio
+    }
+}
+
+struct MicrophoneHealthMonitor {
+    private(set) var failure: MicrophoneInputFailure?
+    private var listeningStartedAt: TimeInterval?
+    private var lastAudioSampleAt: TimeInterval?
+    private var lastNonSilentAudioAt: TimeInterval?
+
+    mutating func beginListening(at now: TimeInterval) {
+        listeningStartedAt = now
+        lastAudioSampleAt = nil
+        lastNonSilentAudioAt = nil
+    }
+
+    mutating func recordAudioLevel(_ level: CGFloat, at now: TimeInterval) {
+        lastAudioSampleAt = now
+        if level >= MicrophoneHealthStatus.activityThreshold {
+            lastNonSilentAudioAt = now
+        }
+    }
+
+    mutating func setFailure(_ failure: MicrophoneInputFailure?) {
+        self.failure = failure
+    }
+
+    mutating func clearFailure() {
+        failure = nil
+    }
+
+    mutating func reset() {
+        failure = nil
+        resetSamples()
+    }
+
+    mutating func resetSamples() {
+        listeningStartedAt = nil
+        lastAudioSampleAt = nil
+        lastNonSilentAudioAt = nil
+    }
+
+    func status(
+        isRequested: Bool,
+        isStarting: Bool,
+        isListening: Bool,
+        requiresSpeechRecognition: Bool,
+        hasRecognizedSpeech: Bool,
+        at now: TimeInterval
+    ) -> MicrophoneHealthStatus {
+        let listeningDuration = listeningStartedAt.map { max(0, now - $0) } ?? 0
+        let startupComplete = listeningDuration >= MicrophoneHealthStatus.startupGracePeriod
+        let hasRecentAudio = lastAudioSampleAt.map {
+            now - $0 <= MicrophoneHealthStatus.sampleStaleInterval
+        } ?? false
+        let silenceDuration = lastNonSilentAudioAt.map { now - $0 } ?? listeningDuration
+        let isSilent = startupComplete
+            && hasRecentAudio
+            && silenceDuration >= MicrophoneHealthStatus.silenceGracePeriod
+
+        return MicrophoneHealthStatus.classify(
+            isRequested: isRequested,
+            isStarting: isStarting || (isListening && !startupComplete),
+            isListening: isListening,
+            failure: failure,
+            hasRecentAudio: startupComplete && hasRecentAudio,
+            isSilent: isSilent,
+            expectsSpeechRecognition: requiresSpeechRecognition
+                && listeningDuration >= MicrophoneHealthStatus.speechRecognitionGracePeriod,
+            hasRecognizedSpeech: hasRecognizedSpeech
+        )
+    }
+}
+
 @Observable
 class SpeechRecognizer {
     var recognizedCharCount: Int = 0
     var isListening: Bool = false
     var isStarting: Bool = false
     var error: String?
+    private(set) var microphoneHealthStatus: MicrophoneHealthStatus = .inactive
     var audioLevels: [CGFloat] = Array(repeating: 0, count: 30)
     var lastSpokenText: String = ""
     var shouldDismiss: Bool = false
@@ -118,9 +246,10 @@ class SpeechRecognizer {
     private var recognitionTask: SFSpeechRecognitionTask?
     private var audioEngine = AVAudioEngine()
     private var sourceText: String = ""
-    private var normalizedSource: String = ""
+    private var sourceCharacters: [Character] = []
     private var annotationRanges: [Range<Int>] = []
     private var voiceActivityDetector = VoiceActivityDetector()
+    private var microphoneHealthMonitor = MicrophoneHealthMonitor()
     private var matchStartOffset: Int = 0  // char offset to start matching from
     private var retryCount: Int = 0
     private let maxRetries: Int = 10
@@ -153,9 +282,7 @@ class SpeechRecognizer {
     func updateText(_ text: String, preservingCharCount: Int) {
         let words = splitTextIntoWords(text)
         let collapsed = words.joined(separator: " ")
-        sourceText = collapsed
-        normalizedSource = Self.normalize(collapsed)
-        annotationRanges = SpeechTextAlignment.annotationRanges(in: collapsed)
+        setSourceText(collapsed)
         recognizedCharCount = min(preservingCharCount, collapsed.count)
         recognizedCharCount = advancePastAnnotations(from: recognizedCharCount)
         matchStartOffset = recognizedCharCount
@@ -195,14 +322,14 @@ class SpeechRecognizer {
 
         let words = splitTextIntoWords(text)
         let collapsed = words.joined(separator: " ")
-        sourceText = collapsed
-        normalizedSource = Self.normalize(collapsed)
-        annotationRanges = SpeechTextAlignment.annotationRanges(in: collapsed)
+        setSourceText(collapsed)
         recognizedCharCount = advancePastAnnotations(from: 0)
         matchStartOffset = recognizedCharCount
         retryCount = 0
         recentMatchPositions = []
         error = nil
+        microphoneHealthMonitor.clearFailure()
+        microphoneHealthStatus = .starting
         sessionGeneration &+= 1
         shouldListen = true
         isListening = false
@@ -216,7 +343,10 @@ class SpeechRecognizer {
         // Check microphone permission first
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .denied, .restricted:
-            failListening("Microphone access denied. Open System Settings → Privacy & Security → Microphone to allow Textream.")
+            failListening(
+                "Microphone access denied. Open System Settings → Privacy & Security → Microphone to allow Textream.",
+                microphoneFailure: .permissionDenied
+            )
             openMicrophoneSettings()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
@@ -227,14 +357,17 @@ class SpeechRecognizer {
                     if granted {
                         self.beginAfterMicrophoneAccess(for: generation)
                     } else {
-                        self.failListening("Microphone access denied. Open System Settings → Privacy & Security → Microphone to allow Textream.")
+                        self.failListening(
+                            "Microphone access denied. Open System Settings → Privacy & Security → Microphone to allow Textream.",
+                            microphoneFailure: .permissionDenied
+                        )
                     }
                 }
             }
         case .authorized:
             beginAfterMicrophoneAccess(for: generation)
         @unknown default:
-            failListening("Microphone authorization is unavailable.")
+            failListening("Microphone authorization is unavailable.", microphoneFailure: .permissionDenied)
         }
     }
 
@@ -276,13 +409,15 @@ class SpeechRecognizer {
         }
     }
 
-    private func failListening(_ message: String) {
+    func failListening(_ message: String, microphoneFailure: MicrophoneInputFailure? = nil) {
         voiceActivityDetector.reset()
         shouldListen = false
         isListening = false
         isStarting = false
+        microphoneHealthMonitor.setFailure(microphoneFailure)
         error = message
         cleanupRecognition()
+        refreshMicrophoneHealth()
     }
 
     func stop() {
@@ -290,6 +425,8 @@ class SpeechRecognizer {
         sessionGeneration &+= 1
         isListening = false
         isStarting = false
+        microphoneHealthMonitor.reset()
+        microphoneHealthStatus = .inactive
         cleanupRecognition()
     }
 
@@ -298,7 +435,10 @@ class SpeechRecognizer {
         sessionGeneration &+= 1
         isListening = false
         isStarting = false
+        microphoneHealthMonitor.reset()
+        microphoneHealthStatus = .inactive
         sourceText = ""
+        sourceCharacters = []
         annotationRanges = []
         retryCount = maxRetries
         recentMatchPositions = []
@@ -314,6 +454,8 @@ class SpeechRecognizer {
         recentMatchPositions = []
         shouldDismiss = false
         error = nil
+        microphoneHealthMonitor.clearFailure()
+        microphoneHealthStatus = .starting
         sessionGeneration &+= 1
         shouldListen = true
         isListening = false
@@ -352,6 +494,7 @@ class SpeechRecognizer {
         cleanupRecognitionTask()
         cleanupAudioEngine()
         voiceActivityDetector.reset()
+        microphoneHealthMonitor.resetSamples()
     }
 
     /// Coalesces all delayed beginRecognition() calls into a single pending work item.
@@ -404,7 +547,14 @@ class SpeechRecognizer {
 
         // Set selected microphone if configured
         let micUID = NotchSettings.shared.selectedMicUID
-        if !micUID.isEmpty, let deviceID = AudioInputDevice.deviceID(forUID: micUID) {
+        if !micUID.isEmpty {
+            guard let deviceID = AudioInputDevice.deviceID(forUID: micUID) else {
+                failListening(
+                    "The selected microphone is unavailable. Choose another input or System Default.",
+                    microphoneFailure: .unavailable
+                )
+                return
+            }
             // Suppress config-change observer during our own device switch
             suppressConfigChange = true
             let inputUnit = audioEngine.inputNode.audioUnit
@@ -485,7 +635,7 @@ class SpeechRecognizer {
                 retryCount += 1
                 scheduleBeginRecognition(after: 0.5)
             } else {
-                failListening("Audio input is unavailable.")
+                failListening("Audio input is unavailable. Check Textream's selected microphone and macOS microphone permission.", microphoneFailure: .unavailable)
             }
             return
         }
@@ -493,7 +643,7 @@ class SpeechRecognizer {
         // SFSpeechRecognizer expects mono voice audio. Downmix multi-channel
         // devices without changing the input node's hardware sample rate.
         guard let tapFormat = speechCaptureFormat(for: hardwareFormat) else {
-            failListening("Audio input format is unsupported.")
+            failListening("Audio input format is unsupported. Choose another microphone in Textream.", microphoneFailure: .unavailable)
             return
         }
 
@@ -612,8 +762,7 @@ class SpeechRecognizer {
                 return
             }
             error = nil
-            isStarting = false
-            isListening = true
+            didStartListening(at: ProcessInfo.processInfo.systemUptime)
             if requiresSpeechRecognition {
                 startPreemptiveTimer()
             }
@@ -623,7 +772,10 @@ class SpeechRecognizer {
                 retryCount += 1
                 scheduleBeginRecognition(after: 0.5)
             } else {
-                failListening("Audio engine failed: \(error.localizedDescription)")
+                failListening(
+                    "Audio engine failed: \(error.localizedDescription)",
+                    microphoneFailure: .unavailable
+                )
             }
         }
     }
@@ -645,12 +797,42 @@ class SpeechRecognizer {
 
     // MARK: - Thread-safe buffer appending
 
-    private func recordAudioLevel(_ level: CGFloat) {
+    func recordAudioLevel(_ level: CGFloat, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard isListening else { return }
         audioLevels.append(level)
         if audioLevels.count > 30 {
             audioLevels.removeFirst()
         }
-        voiceActivityDetector.process(level: level, at: ProcessInfo.processInfo.systemUptime)
+        microphoneHealthMonitor.recordAudioLevel(level, at: now)
+        voiceActivityDetector.process(level: level, at: now)
+        refreshMicrophoneHealth(at: now)
+    }
+
+    func didStartListening(at now: TimeInterval) {
+        shouldListen = true
+        microphoneHealthMonitor.clearFailure()
+        microphoneHealthMonitor.beginListening(at: now)
+        isStarting = false
+        isListening = true
+        refreshMicrophoneHealth(at: now)
+    }
+
+    func refreshMicrophoneHealth() {
+        refreshMicrophoneHealth(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func refreshMicrophoneHealth(at now: TimeInterval) {
+        let status = microphoneHealthMonitor.status(
+            isRequested: shouldListen,
+            isStarting: isStarting,
+            isListening: isListening,
+            requiresSpeechRecognition: NotchSettings.shared.listeningMode == .wordTracking,
+            hasRecognizedSpeech: !lastSpokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            at: now
+        )
+        if microphoneHealthStatus != status {
+            microphoneHealthStatus = status
+        }
     }
 
     private func appendBufferToRequest(_ buffer: AVAudioPCMBuffer) {
@@ -867,10 +1049,16 @@ class SpeechRecognizer {
 
     private func advancePastAnnotations(from offset: Int) -> Int {
         SpeechTextAlignment.advancePastAnnotations(
-            in: sourceText,
+            in: sourceCharacters,
             ranges: annotationRanges,
             from: offset
         )
+    }
+
+    private func setSourceText(_ text: String) {
+        sourceText = text
+        sourceCharacters = Array(text)
+        annotationRanges = SpeechTextAlignment.annotationRanges(in: text)
     }
 
     private func charLevelMatch(spoken: String) -> Int {

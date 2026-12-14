@@ -8,9 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		B10000000000000000000001 /* CucumberSwift in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000005 /* CucumberSwift */; };
-		B10000000000000000000002 /* iOS acceptance features in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* iOS acceptance features */; };
+		B10000000000000000000002 /* TestFeatures/iOS/Features in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* TestFeatures/iOS/Features */; };
 		C10000000000000000000004 /* CucumberSwift in Frameworks */ = {isa = PBXBuildFile; productRef = C10000000000000000000015 /* CucumberSwift */; };
-		C10000000000000000000005 /* macOS acceptance features in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* macOS acceptance features */; };
+		C10000000000000000000005 /* TestFeatures/macOS/Features in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000003 /* TestFeatures/macOS/Features */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -21,18 +21,35 @@
 			remoteGlobalIDString = A1000000000000000000000B;
 			remoteInfo = TextreamiOS;
 		};
+		C10000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 446966AC2F37E47300AF141F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 446966B32F37E47300AF141F;
+			remoteInfo = Textream;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		446966B42F37E47300AF141F /* Textream.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Textream.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000001 /* TextreamiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TextreamiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000002 /* TextreamiOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TextreamiOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000003 /* TestFeatures/iOS/Features */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TestFeatures/iOS/Features; sourceTree = SOURCE_ROOT; };
 		C10000000000000000000002 /* TextreamTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TextreamTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B10000000000000000000003 /* iOS acceptance features */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TestFeatures/iOS/Features; sourceTree = SOURCE_ROOT; };
-		C10000000000000000000003 /* macOS acceptance features */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TestFeatures/macOS/Features; sourceTree = SOURCE_ROOT; };
+		C10000000000000000000003 /* TestFeatures/macOS/Features */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TestFeatures/macOS/Features; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		D10000000000000000000002 /* SharedTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SharedTests;
+			sourceTree = "<group>";
+		};
+		D10000000000000000000001 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		446966B62F37E47300AF141F /* Textream */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Textream;
@@ -92,11 +109,13 @@
 		446966AB2F37E47300AF141F = {
 			isa = PBXGroup;
 			children = (
+				D10000000000000000000001 /* Shared */,
 				446966B62F37E47300AF141F /* Textream */,
 				A10000000000000000000003 /* TextreamiOS */,
+				D10000000000000000000002 /* SharedTests */,
 				A10000000000000000000004 /* TextreamiOSTests */,
-				B10000000000000000000003 /* iOS acceptance features */,
-				C10000000000000000000003 /* macOS acceptance features */,
+				B10000000000000000000003 /* TestFeatures/iOS/Features */,
+				C10000000000000000000003 /* TestFeatures/macOS/Features */,
 				C10000000000000000000017 /* TextreamTests */,
 				446966B52F37E47300AF141F /* Products */,
 			);
@@ -129,6 +148,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				D10000000000000000000001 /* Shared */,
 				446966B62F37E47300AF141F /* Textream */,
 			);
 			name = Textream;
@@ -151,6 +171,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				D10000000000000000000001 /* Shared */,
 				A10000000000000000000003 /* TextreamiOS */,
 			);
 			name = TextreamiOS;
@@ -174,6 +195,7 @@
 				A10000000000000000000016 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				D10000000000000000000002 /* SharedTests */,
 				A10000000000000000000004 /* TextreamiOSTests */,
 			);
 			name = TextreamiOSTests;
@@ -198,6 +220,7 @@
 				C10000000000000000000010 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				D10000000000000000000002 /* SharedTests */,
 				C10000000000000000000017 /* TextreamTests */,
 			);
 			name = TextreamTests;
@@ -243,6 +266,9 @@
 			);
 			mainGroup = 446966AB2F37E47300AF141F;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B10000000000000000000004 /* XCRemoteSwiftPackageReference "CucumberSwift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 446966B52F37E47300AF141F /* Products */;
 			projectDirPath = "";
@@ -253,7 +279,6 @@
 				A1000000000000000000000C /* TextreamiOSTests */,
 				C10000000000000000000009 /* TextreamTests */,
 			);
-			packageReferences = (B10000000000000000000004 /* XCRemoteSwiftPackageReference "CucumberSwift" */,);
 		};
 /* End PBXProject section */
 
@@ -276,7 +301,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B10000000000000000000002 /* iOS acceptance features in Resources */,
+				B10000000000000000000002 /* TestFeatures/iOS/Features in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,7 +309,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C10000000000000000000005 /* macOS acceptance features in Resources */,
+				C10000000000000000000005 /* TestFeatures/macOS/Features in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -326,13 +351,6 @@
 			isa = PBXTargetDependency;
 			target = A1000000000000000000000B /* TextreamiOS */;
 			targetProxy = A10000000000000000000015 /* PBXContainerItemProxy */;
-		};
-		C10000000000000000000001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 446966AC2F37E47300AF141F /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 446966B32F37E47300AF141F;
-			remoteInfo = Textream;
 		};
 		C10000000000000000000010 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -475,11 +493,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Textream/Textream.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = RJA7656U34;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -616,11 +635,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Textream/Textream.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = RJA7656U34;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;

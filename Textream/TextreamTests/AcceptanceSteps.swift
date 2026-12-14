@@ -18,10 +18,14 @@ extension Cucumber: @retroactive StepImplementation {
         var directoryURL: URL?
         var expectedPages: [String] = []
         var lastDocumentURLBeforeScenario: String?
+        var microphoneHealthStatus: MicrophoneHealthStatus?
+        var microphoneWarning: String?
 
         BeforeScenario { _ in
             MainActor.assumeIsolated {
                 lastDocumentURLBeforeScenario = UserDefaults.standard.string(forKey: "lastDocumentURL")
+                microphoneHealthStatus = nil
+                microphoneWarning = nil
             }
         }
 
@@ -74,6 +78,74 @@ extension Cucumber: @retroactive StepImplementation {
             }
         }
 
+        Given("microphone input has remained silent") { _, _ in
+            microphoneHealthStatus = MicrophoneHealthStatus.classify(
+                isRequested: true,
+                isStarting: false,
+                isListening: true,
+                failure: nil,
+                hasRecentAudio: true,
+                isSilent: true,
+                expectsSpeechRecognition: false,
+                hasRecognizedSpeech: false
+            )
+        }
+
+        Given("audio is reaching Textream but speech has not been recognized") { _, _ in
+            microphoneHealthStatus = MicrophoneHealthStatus.classify(
+                isRequested: true,
+                isStarting: false,
+                isListening: true,
+                failure: nil,
+                hasRecentAudio: true,
+                isSilent: false,
+                expectsSpeechRecognition: true,
+                hasRecognizedSpeech: false
+            )
+        }
+
+        When("Textream checks microphone health") { _, _ in
+            microphoneWarning = microphoneHealthStatus?.warningMessage
+        }
+
+        Then("the warning distinguishes silence from speech that is not recognized") { _, _ in
+            MainActor.assumeIsolated {
+                XCTAssertEqual(microphoneHealthStatus, .silent)
+                XCTAssertNotEqual(
+                    microphoneHealthStatus?.warningMessage,
+                    MicrophoneHealthStatus.audioNotRecognized.warningMessage
+                )
+            }
+        }
+
+        Then("the warning does not claim Teams has exclusive microphone access") { _, _ in
+            MainActor.assumeIsolated {
+                XCTAssertEqual(
+                    microphoneHealthStatus,
+                    MicrophoneHealthStatus.classify(
+                        isRequested: true,
+                        isStarting: false,
+                        isListening: true,
+                        failure: nil,
+                        hasRecentAudio: true,
+                        isSilent: true,
+                        expectsSpeechRecognition: false,
+                        hasRecognizedSpeech: false
+                    )
+                )
+                XCTAssertTrue(microphoneWarning?.contains("Silence alone cannot show") == true)
+                XCTAssertFalse(microphoneWarning?.localizedCaseInsensitiveContains("Teams has exclusive") == true)
+            }
+        }
+
+        Then("the warning says audio is reaching Textream rather than calling the microphone unavailable") { _, _ in
+            MainActor.assumeIsolated {
+                XCTAssertEqual(microphoneHealthStatus, .audioNotRecognized)
+                XCTAssertTrue(microphoneWarning?.contains("Audio is reaching Textream") == true)
+                XCTAssertNotEqual(microphoneHealthStatus, .unavailable)
+            }
+        }
+
         AfterScenario { _ in
             MainActor.assumeIsolated {
                 if let lastDocumentURLBeforeScenario {
@@ -91,6 +163,8 @@ extension Cucumber: @retroactive StepImplementation {
                 }
                 directoryURL = nil
                 expectedPages = []
+                microphoneHealthStatus = nil
+                microphoneWarning = nil
                 lastDocumentURLBeforeScenario = nil
             }
         }

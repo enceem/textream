@@ -9,12 +9,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CoreImage.CIFilterBuiltins
 
+func settingsSheetContent(settings: NotchSettings) -> some View {
+    SettingsView(settings: settings)
+        .frame(minWidth: 700, idealWidth: 760, minHeight: 500, idealHeight: 600)
+}
+
 struct ContentView: View {
     @ObservedObject private var service = TextreamService.shared
     @State private var isRunning = false
     @State private var dictation = DictationManager()
     @State private var dictationHighlightRange: NSRange? = nil
     @State private var dictationCaretPosition: Int? = nil
+    @State private var markerActions = MarkerActions()
     @State private var editorCaretPosition: Int = 0
     @State private var isDroppingPresentation = false
     @State private var dropError: String?
@@ -42,6 +48,15 @@ Happy presenting! [wave]
         let locale = NotchSettings.shared.speechLocale
         return Locale.current.localizedString(forIdentifier: locale)
             ?? locale
+    }
+
+    private var currentMarkers: Binding<[TextMarker]> {
+        let page = service.currentPageIndex
+        let document = service.documentID
+        return Binding(get: { service.pageMarkers[page] ?? [] }, set: { markers in
+            guard service.documentID == document, service.currentPageIndex == page else { return }
+            service.pageMarkers[page] = markers
+        })
     }
 
     private var currentText: Binding<String> {
@@ -236,13 +251,16 @@ Happy presenting! [wave]
 
             let prevLen = segmentLength
             segmentLength = newSegment.count
+            service.pageMarkers[pageIndex] = service.pageMarkers[pageIndex]?.editing(from: service.pages[pageIndex], to: text)
             service.pages[pageIndex] = text
 
             // Highlight only the newly added characters
             let newChars = segmentLength - prevLen
             if newChars > 0 {
                 let highlightStart = segmentStart + prevLen
-                dictationHighlightRange = NSRange(location: highlightStart, length: newChars)
+                let lower = text.index(text.startIndex, offsetBy: highlightStart)
+                let upper = text.index(lower, offsetBy: newChars)
+                dictationHighlightRange = NSRange(lower..<upper, in: text)
             }
 
             // Move caret to end of segment
@@ -278,11 +296,14 @@ Happy presenting! [wave]
             ZStack {
                 HighlightingTextEditor(
                     text: currentText,
+                    markers: currentMarkers,
+                    actions: markerActions,
                     font: .systemFont(ofSize: 16, weight: .regular).rounded,
                     highlightRange: dictationHighlightRange,
                     caretPosition: $dictationCaretPosition,
                     editorCaretPosition: $editorCaretPosition
                 )
+                .id("\(service.documentID)-\(service.currentPageIndex)")
                 .onChange(of: editorCaretPosition) { _, newPos in
                     guard isRecording else { return }
                     // If caret moved away from end of current segment, user clicked elsewhere
@@ -321,6 +342,9 @@ Happy presenting! [wave]
                         HStack(spacing: 10) {
                             Spacer()
 
+                            MarkerMenu(actions: markerActions)
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
                             Button {
                                 if isRecording {
                                     stopRecording()
@@ -538,7 +562,7 @@ Happy presenting! [wave]
                         service.openFile()
                     } label: {
                         HStack(spacing: 4) {
-                            if service.currentFileURL != nil && service.pages != service.savedPages {
+                            if service.currentFileURL != nil && service.hasUnsavedChanges {
                                 Circle()
                                     .fill(.orange)
                                     .frame(width: 6, height: 6)
@@ -591,7 +615,7 @@ Happy presenting! [wave]
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView(settings: NotchSettings.shared)
+            settingsSheetContent(settings: NotchSettings.shared)
         }
         .sheet(isPresented: $showAbout) {
             AboutView()
@@ -741,7 +765,7 @@ Happy presenting! [wave]
             stopRecording()
         }
         withAnimation(.easeInOut(duration: 0.2)) {
-            service.pages.remove(at: index)
+            service.removePage(at: index)
             if service.currentPageIndex >= service.pages.count {
                 service.currentPageIndex = service.pages.count - 1
             } else if service.currentPageIndex > index {
@@ -785,10 +809,7 @@ Happy presenting! [wave]
             do {
                 let notes = try PresentationNotesExtractor.extractNotes(from: url)
                 DispatchQueue.main.async {
-                    service.pages = notes
-                    service.savedPages = notes
-                    service.currentPageIndex = 0
-                    service.readPages.removeAll()
+                    service.loadPages(notes)
                     service.currentFileURL = nil
                     service.rememberDocumentURL(url)
                     isImporting = false

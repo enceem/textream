@@ -33,6 +33,8 @@ private final class EditorBindingHarness {
                 get: { [unowned self] in self.text },
                 set: { [unowned self] in self.text = $0 }
             ),
+            markers: .constant([]),
+            actions: MarkerActions(),
             isFocused: Binding(
                 get: { [unowned self] in self.isFocused },
                 set: { [unowned self] in self.isFocused = $0 }
@@ -1972,6 +1974,35 @@ struct PromptCoreTests {
             overlayOpacity: 0.52,
             speechLocaleIdentifier: "en-US"
         )
+    }
+
+    @MainActor
+    @Test
+    func markerPersistenceAndReadOpacity() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(defaults: defaults)
+        model.script = "  Hello  [smile] now"
+        model.markers = [TextMarker(start: 2, length: 5, color: .yellow)]
+        let config = AppModel(defaults: defaults).configuration()
+        #expect(config.markers == model.markers)
+        let prompt = PromptScript(config.script, markers: config.markers)
+        #expect(prompt.text == "Hello [smile] now")
+        for tracking in [true, false] {
+            let view = makePromptTextView(prompt: prompt, highlightedCharacterCount: 0,
+                                          wordTracking: tracking, continuousWordProgress: tracking ? nil : 0)
+            let coordinator = view.makeCoordinator()
+            let textView = PromptUITextView(usingTextLayoutManager: false)
+            coordinator.update(textView: textView, force: true)
+            let unread = try #require(textView.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            coordinator.parent = makePromptTextView(prompt: prompt, highlightedCharacterCount: tracking ? 5 : 0,
+                                                    wordTracking: tracking, continuousWordProgress: tracking ? nil : 1)
+            coordinator.update(textView: textView, force: false)
+            let read = try #require(textView.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            #expect(read.cgColor.alpha > 0 && read.cgColor.alpha < unread.cgColor.alpha)
+            #expect(textView.text == prompt.text)
+        }
     }
 
     private func makePromptTextView(

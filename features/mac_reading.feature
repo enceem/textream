@@ -26,3 +26,14 @@ Feature: Read a script on Mac
     Given Voice-Activated mode is running
     When the presenter becomes silent and then speaks again
     Then scrolling pauses during silence and resumes with speech
+
+  Scenario: Report sustained microphone silence without blaming Teams
+    Given microphone input has remained silent
+    When Textream checks microphone health
+    Then the warning distinguishes silence from speech that is not recognized
+    And the warning does not claim Teams has exclusive microphone access
+
+  Scenario: Distinguish incoming audio from unrecognized speech
+    Given audio is reaching Textream but speech has not been recognized
+    When Textream checks microphone health
+    Then the warning says audio is reaching Textream rather than calling the microphone unavailable

@@ -9,7 +9,7 @@ struct PromptMatcher {
     init(source: PromptScript, startingAt offset: Int = 0) {
         self.source = source
         let start = SpeechTextAlignment.advancePastAnnotations(
-            in: source.text,
+            in: source.characters,
             ranges: source.annotationRanges,
             from: offset
         )
@@ -30,7 +30,7 @@ struct PromptMatcher {
     mutating func jump(to offset: Int) -> Int {
         let clamped = max(0, min(offset, source.characterCount))
         let target = SpeechTextAlignment.advancePastAnnotations(
-            in: source.text,
+            in: source.characters,
             ranges: source.annotationRanges,
             from: clamped
         )
@@ -54,7 +54,7 @@ struct PromptMatcher {
         )
         let rawCandidate = min(matchStartOffset + best, source.characterCount)
         let candidate = SpeechTextAlignment.advancePastAnnotations(
-            in: source.text,
+            in: source.characters,
             ranges: source.annotationRanges,
             from: rawCandidate
         )

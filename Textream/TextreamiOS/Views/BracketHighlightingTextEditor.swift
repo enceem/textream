@@ -8,6 +8,8 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Binding var text: String
+    @Binding var markers: [TextMarker]
+    let actions: MarkerActions
     @Binding var isFocused: Bool
     let accessibilityLabel: String
     let accessibilityIdentifier: String
@@ -21,6 +23,10 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
         // in place, and this avoids a runtime compatibility-mode transition.
         let textView = UITextView(usingTextLayoutManager: false)
         textView.delegate = context.coordinator
+        actions.apply = { [weak textView, weak coordinator = context.coordinator] color in
+            guard let textView, let parent = coordinator?.parent, textView.markedTextRange == nil else { return }
+            parent.actions.paint(textView.selectedRange, color: color, marks: parent.$markers, undo: textView.undoManager)
+        }
         textView.backgroundColor = .clear
         textView.isEditable = true
         textView.isSelectable = true
@@ -52,6 +58,9 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
         var parent: BracketHighlightingTextEditor
 
         private var isApplyingHighlighting = false
+        private var lastMarkers: [TextMarker] = []
+        private var history = MarkerEditHistory()
+        private var replacement: NSRange?
         private var lastStyleSignature = ""
 
         init(parent: BracketHighlightingTextEditor) {
@@ -80,7 +89,7 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
                         with: parent.text,
                         font: font
                     )
-                } else if lastStyleSignature != styleSignature {
+                } else if lastStyleSignature != styleSignature || lastMarkers != parent.markers {
                     applyHighlighting(to: textView, font: font)
                 }
                 lastStyleSignature = styleSignature
@@ -89,10 +98,20 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
             updateFocus(of: textView)
         }
 
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            replacement = range
+            return true
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             guard !isApplyingHighlighting else { return }
             let newText = textView.text ?? ""
             if parent.text != newText {
+                let updated = history.update(parent.markers, from: parent.text, to: newText,
+                                             replacing: replacement, undoing: textView.undoManager?.isUndoing == true,
+                                             redoing: textView.undoManager?.isRedoing == true)
+                if updated != parent.markers { parent.markers = updated }
+                replacement = nil
                 parent.text = newText
             }
 
@@ -181,6 +200,10 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
 
             isApplyingHighlighting = true
             BracketCueTextStyling.apply(to: textStorage, font: font)
+            lastMarkers = parent.markers.validated(in: textStorage.string)
+            for mark in lastMarkers {
+                textStorage.addAttribute(.backgroundColor, value: UIColor(mark.color.color).withAlphaComponent(0.4), range: mark.range)
+            }
             textView.typingAttributes = defaultAttributes
             textView.selectedRange = selectedRange
             textView.setContentOffset(contentOffset, animated: false)
@@ -190,7 +213,7 @@ struct BracketHighlightingTextEditor: UIViewRepresentable {
 }
 
 enum BracketCueTextStyling {
-    private static let pattern = try! NSRegularExpression(
+    private static let pattern = try? NSRegularExpression(
         pattern: "\\[[^\\]]+\\]",
         options: []
     )
@@ -198,11 +221,11 @@ enum BracketCueTextStyling {
     static func ranges(in text: String) -> [NSRange] {
         // NSRegularExpression ranges are UTF-16 based. NSString length keeps
         // cues aligned even when emoji or composed characters precede them.
-        pattern.matches(
+        pattern?.matches(
             in: text,
             options: [],
             range: NSRange(location: 0, length: (text as NSString).length)
-        ).map(\.range)
+        ).map(\.range) ?? []
     }
 
     static func apply(to text: NSMutableAttributedString, font: UIFont) {

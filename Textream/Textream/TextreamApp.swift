@@ -43,9 +43,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         #if !APP_STORE
-        // Direct-download builds check GitHub for updates. App Store builds are
-        // updated exclusively through the App Store.
-        UpdateChecker.shared.checkForUpdates(silent: true)
+        // Direct downloads opt in through the repository setting.
+        if UpdateChecker.repository != nil {
+            UpdateChecker.shared.checkForUpdates(silent: true)
+        }
         #endif
 
         // Start browser server if enabled
@@ -168,9 +169,11 @@ struct TextreamApp: App {
                     NotificationCenter.default.post(name: .openAbout, object: nil)
                 }
                 #if !APP_STORE
-                Divider()
-                Button("Check for Updates…") {
-                    UpdateChecker.shared.checkForUpdates()
+                if UpdateChecker.repository != nil {
+                    Divider()
+                    Button("Check for Updates…") {
+                        UpdateChecker.shared.checkForUpdates()
+                    }
                 }
                 #endif
             }

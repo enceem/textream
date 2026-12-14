@@ -48,12 +48,21 @@ enum SpeechTextAlignment {
         ranges: [Range<Int>],
         from offset: Int
     ) -> Int {
-        let characters = Array(text)
+        advancePastAnnotations(in: Array(text), ranges: ranges, from: offset)
+    }
+
+    static func advancePastAnnotations(
+        in characters: [Character],
+        ranges: [Range<Int>],
+        from offset: Int
+    ) -> Int {
         var current = max(0, min(offset, characters.count))
         var skippedAnnotation = false
 
         while current < characters.count {
-            if let range = ranges.first(where: { $0.contains(current) }) {
+            if let index = annotationRangeIndex(in: ranges, atOrContaining: current),
+               ranges[index].contains(current) {
+                let range = ranges[index]
                 current = range.upperBound
                 skippedAnnotation = true
                 continue
@@ -64,7 +73,9 @@ enum SpeechTextAlignment {
                 next += 1
             }
 
-            if let range = ranges.first(where: { $0.lowerBound == next }) {
+            if let index = annotationRangeIndex(in: ranges, atOrContaining: next),
+               ranges[index].lowerBound == next {
+                let range = ranges[index]
                 current = range.upperBound
                 skippedAnnotation = true
                 continue
@@ -74,6 +85,28 @@ enum SpeechTextAlignment {
         }
 
         return current
+    }
+
+    private static func annotationRangeIndex(
+        in ranges: [Range<Int>],
+        atOrContaining offset: Int
+    ) -> Int? {
+        var lower = 0
+        var upper = ranges.count
+
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if ranges[middle].lowerBound <= offset {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+
+        if lower > 0, ranges[lower - 1].upperBound > offset {
+            return lower - 1
+        }
+        return nil
     }
 
     /// Combine the character-level and word-level match results into a single

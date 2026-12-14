@@ -23,6 +23,10 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
 
     assert_empty version_expressions_in_shell,
       "Pass release version outputs through step env values, then quote shell variables"
+    assert_equal 2, @workflow.scan('RELEASE_VERSION: ${{ steps.version.outputs.number }}').size
+    assert_equal 1, @workflow.scan('RELEASE_VERSION: ${{ needs.version.outputs.number }}').size
+    assert_equal 2, @workflow.scan('ruby .github/set-macos-marketing-version.rb "$RELEASE_VERSION"').size
+    assert_includes @workflow, 'git commit -m "Bump version to $RELEASE_VERSION"'
   end
 
   def test_version_helper_rejects_shell_metacharacters_without_changing_project
@@ -101,6 +105,41 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
     refute_match(/secrets\./, ci, "PR checks must not receive signing credentials")
     refute_match(/action-gh-release|gh release create/i, ci,
       "PR checks must not publish a release")
+  end
+
+  def test_platform_test_jobs_collect_and_gate_their_own_coverage
+    ci_path = File.join(ROOT, ".github/workflows/ci.yml")
+    ci = File.read(ci_path)
+    macos_job = ci[/^  macos-tests:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+    ios_job = ci[/^  ios-tests:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+
+    refute_nil macos_job, "macOS test job must be defined"
+    refute_nil ios_job, "iOS test job must be defined"
+    [macos_job, ios_job].each do |job|
+      assert_includes job, "-enableCodeCoverage YES"
+      assert_includes job, "-resultBundlePath"
+      assert_includes job, "test/changed_line_coverage.rb"
+      assert_includes job, "--threshold 80"
+    end
+    assert_includes macos_job, "Textream-macos.xcresult"
+    assert_includes macos_job, "--target Textream"
+    assert_includes ios_job, "Textream-ios.xcresult"
+    assert_includes ios_job, "--target TextreamiOS"
+  end
+
+  def test_macos_job_lints_changed_swift_without_a_separate_quality_job
+    ci_path = File.join(ROOT, ".github/workflows/ci.yml")
+    ci = File.read(ci_path)
+    macos_job = ci[/^  macos-tests:.*?(?=^  [a-zA-Z0-9_-]+:|\z)/m]
+    jobs = ci.scan(/^  ([a-zA-Z0-9_-]+):/).flatten
+
+    assert_includes macos_job, "brew install swiftlint"
+    assert_includes macos_job, "swiftlint lint --strict --config .swiftlint.yml"
+    assert_includes macos_job, "git diff --name-only"
+    assert_equal 2, ci.scan(/"\.swiftlint\.yml"/).length
+    assert_includes jobs, "macos-tests"
+    refute_includes jobs, "quality"
+    refute_includes jobs, "swiftlint"
   end
 
   def test_release_feature_scenarios_are_linked_to_automated_acceptance_checks
