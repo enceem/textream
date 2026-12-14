@@ -37,3 +37,16 @@ Feature: Read a script on Mac
     Given audio is reaching Textream but speech has not been recognized
     When Textream checks microphone health
     Then the warning says audio is reaching Textream rather than calling the microphone unavailable
+
+  Scenario: Check a local model before reading
+    Given I selected a local model in Guidance
+    When I test guidance across a rolling transcription window
+    Then the completed transcript retains its confirmed words
+    And words in overlapping audio are displayed only once
+    And stopping includes the final pending audio
+
+  Scenario: A selected local model is missing
+    Given I selected a local model that was removed from disk
+    When I start Word Tracking
+    Then I see instructions to download the missing model again
+    And Textream does not switch to Apple recognition

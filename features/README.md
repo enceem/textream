@@ -33,3 +33,9 @@ xcodebuild test \
 The release suite checks that workflow steps pass versions through environment variables. The coverage gate counts changed executable lines separately for macOS and iOS, including shared Swift sources in both.
 
 The marker scenarios in [text_markers.feature](text_markers.feature) describe cross-platform behavior. Native tests cover range editing, undo, color changes, projection, persistence, progress styling and Director locking. The browser interactions and physical display checks remain manual. Camera, microphone and Photos behavior require device validation.
+
+## Release 1.8 integration checks
+
+The Mac XCTest suites `ModelIntegrationTests`, `GuidanceIntegrationTests` and `LocalInferenceTests` exercise the catalog, isolated downloads, engine selection, transcript revisions, rolling windows, audio conversion and model failures. The fixtures use a private URL protocol and a deterministic batch decoder. Real microphone quality, Apple recognition services and the accuracy of downloaded models require separate checks.
+
+The iOS tests render a Korean script with an attached cue and a highlight, simulate both fold geometries and check the outer display button size. Test camera direction, outer display availability and the saved recording on compatible hardware. These tests supplement the specifications above without adding Gherkin step bindings.

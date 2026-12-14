@@ -118,13 +118,13 @@ module ChangedLineCoverage
     end
 
     records = coverage_records_from_json(stdout, source_path)
-    # xccov can omit trailing closing braces after the last instrumented region.
+    # xccov can omit trailing closing braces and #endif directives after the last instrumented region.
     complete_trailing_braces(records, File.readlines(source_path))
   end
 
   def self.complete_trailing_braces(records, source)
     last = records.last&.fetch("line")
-    return records unless last && source.drop(last).all? { |line| line.strip.match?(/\A\}*\z/) }
+    return records unless last && source.drop(last).all? { |line| line.strip == "#endif" || line.strip.match?(/\A\}*\z/) }
 
     records + ((last + 1)..source.size).map { |line| { "line" => line, "isExecutable" => false } }
   end

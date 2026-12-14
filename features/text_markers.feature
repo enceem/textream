@@ -29,3 +29,12 @@ Feature: Highlight passages for presenting
     When I highlight an unread middle word in Director
     Then the Mac and browser display the new highlight
     And the read prefix and reading position remain unchanged
+
+  Scenario: Read Korean after an attached cue on the outer display
+    Given the script contains "🎙️  [웃음]안녕하세요 세계"
+    And only "안녕하세요" is marked in green
+    When the camera session shows the prompt on the outer display
+    Then the cue and greeting remain distinct tracking words
+    And only the greeting has a green background
+    And the outer prompt is readable without mirroring
+    And no prompt or highlights appear in the recording

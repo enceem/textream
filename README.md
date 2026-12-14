@@ -63,11 +63,12 @@ The Textream companion for iPhone and iPad is part of the same universal App Sto
 
 | Mode | Description | Microphone |
 |---|---|---|
-| **Word Tracking** (default) | macOS speech recognition highlights each word as you say it. Depending on your Mac, language, and system availability, recognition may happen on-device or Apple may process microphone audio. | Required |
+| **Word Tracking** (default) | Choose Apple speech recognition or a local model on Mac. Apple may process microphone audio depending on device, language and availability. Local models transcribe on the Mac. | Required |
 | **Classic** | Auto-scrolls at a constant speed. No microphone needed. | Not needed |
 | **Voice-Activated** | Scrolls while you speak, pauses when you're silent or muted. Perfect for natural pacing. | Required |
 
 - **Scroll speed** — Adjustable 0.5–8 words/s for Classic and Voice-Activated modes.
+- **On-device transcription on Mac** — In Settings → Guidance, choose the local engine and open Manage Models. Import a compatible Whisper .bin or .gguf file, or download a model from Hugging Face. Model downloads and adding repositories need internet access. Use Test Guidance to check recognition before presenting. TranscribeCpp processes local model audio on your Mac.
 - **Speech language** — Choose your preferred speech recognition language for Word Tracking mode.
 - **Mouse scroll to catch up** — In Classic and Voice-Activated modes, scroll with your mouse to jump ahead or back. The timer pauses while you scroll and resumes from the new position.
 
@@ -189,12 +190,13 @@ The background stays visible in all three modes and fades as you read. Word Trac
 For the macOS app:
 
 - macOS 15+
-- Xcode 16+
+- Xcode 16+ with Swift Package Manager access to the pinned TranscribeCpp binary on first build
 
 For the iOS companion:
 
 - Xcode 26+
-- The iOS 26 SDK and an installed iOS 26 Simulator runtime
+- The iOS 26 SDK and an installed iOS 26 Simulator runtime for baseline testing
+- Build with Xcode 27.2 for the iPhone Duo APIs. On supported hardware running iOS 27.1 or later, the script and controls occupy separate panes in book or tabletop posture. During camera capture, use the outer display button to show an unmirrored copy of the highlighted script to the presenter. The recording contains only the camera image.
 - A physical iPhone or iPad to verify camera, microphone, recording, and Photos saving; Simulator can verify the interface and orientation layouts but does not provide camera recording hardware
 
 The macOS target uses Swift 5 language mode. The new iOS target uses Swift 6 with complete concurrency checking.

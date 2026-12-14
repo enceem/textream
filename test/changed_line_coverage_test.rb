@@ -4,13 +4,13 @@ require "minitest/autorun"
 require_relative "changed_line_coverage"
 
 class ChangedLineCoverageTest < Minitest::Test
-  def test_shared_code_counts_on_both_platforms_and_only_trailing_braces_can_be_missing
+  def test_shared_code_counts_on_both_platforms_and_only_trailing_closures_can_be_missing
     %w[Textream TextreamiOS].each do |target|
       assert ChangedLineCoverage.production_source?("Textream/Shared/TextMarker.swift", target)
     end
     records = [{ "line" => 1, "isExecutable" => true, "executionCount" => 1 }]
-    completed = ChangedLineCoverage.complete_trailing_braces(records, ["func f() {", "}", ""])
-    assert_equal 3, completed.length
+    completed = ChangedLineCoverage.complete_trailing_braces(records, ["func f() {", "}", "#endif", ""])
+    assert_equal 4, completed.length
     refute completed.last["isExecutable"]
     assert_equal records, ChangedLineCoverage.complete_trailing_braces(records, ["func f() {", "f()", "}"])
   end
