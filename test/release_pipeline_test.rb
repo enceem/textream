@@ -119,7 +119,9 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
     assert_includes macos_job, "xcodebuild -version"
     assert_includes ios_job, "xcodebuild -version"
     refute_includes ios_job, "Xcode_26.0.app"
-    assert_includes ios_job, "name=iPhone 17 Pro,OS=latest"
+    assert_includes ios_job, "xcrun simctl create"
+    assert_includes ios_job, 'xcrun simctl bootstatus "$device" -b'
+    assert_includes ios_job, 'platform=iOS Simulator,id=$DEVICE_ID'
   end
 
   def test_platform_test_jobs_collect_and_gate_their_own_coverage
