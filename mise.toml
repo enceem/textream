@@ -51,5 +51,5 @@ description = "Remove only DerivedData and result bundles created by these tasks
 run = "scripts/dev.sh clean"
 
 [tasks.check]
-description = "Run Ruby checks, strict lint, all platform tests and coverage"
+description = "Run Ruby checks, strict lint, both builds, all platform tests and coverage"
 run = "scripts/dev.sh check"

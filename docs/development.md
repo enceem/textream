@@ -36,7 +36,7 @@ Run tasks from the repository root.
 | mise run test | Run Ruby, macOS, iPhone and iPad tests. |
 | mise run lint | Run SwiftLint in strict mode on changed Swift files. |
 | mise run coverage | Require at least 80% changed production-line coverage on macOS, iPhone and iPad. |
-| mise run check | Run Ruby checks, strict lint, all platform tests and all coverage gates. |
+| mise run check | Run Ruby checks, strict lint, both builds, all platform tests and all coverage gates. |
 | mise run clean | Remove only .build/DerivedData and .build/Results, the outputs created by these tasks. |
 
 The default iOS destinations can be overridden when the simulator names differ:

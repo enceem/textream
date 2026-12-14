@@ -129,6 +129,10 @@ run_doctor() {
     local ios_sdk
     local ios_sdk_major
     local runtimes
+    local devices
+    local destination
+    local simulator_name
+    local simulator_id
 
     for command_name in mise ruby swiftlint xcodebuild xcrun git; do
         if ! command -v "$command_name" >/dev/null 2>&1; then
@@ -167,6 +171,30 @@ run_doctor() {
         failures=1
     fi
     printf '%s\n' "$runtimes" | grep -E 'iOS ' || true
+
+    devices="$(xcrun simctl list devices available)"
+    for destination in "$IPHONE_DESTINATION" "$IPAD_DESTINATION"; do
+        if [[ "$destination" == *name=* ]]; then
+            simulator_name="${destination##*name=}"
+            if ! grep -Fq "$simulator_name (" <<<"$devices"; then
+                printf 'Simulator destination is not installed: %s\n' "$simulator_name" >&2
+                failures=1
+            else
+                printf 'Simulator available: %s\n' "$simulator_name"
+            fi
+        elif [[ "$destination" == *id=* ]]; then
+            simulator_id="${destination##*id=}"
+            if ! grep -Fq "$simulator_id" <<<"$devices"; then
+                printf 'Simulator ID is not installed: %s\n' "$simulator_id" >&2
+                failures=1
+            else
+                printf 'Simulator available: %s\n' "$simulator_id"
+            fi
+        else
+            printf 'Simulator destination must include name= or id=: %s\n' "$destination" >&2
+            failures=1
+        fi
+    done
     ruby --version
     swiftlint version
     return "$failures"
@@ -181,6 +209,8 @@ run_clean() {
 run_check() {
     run_ruby_checks
     run_lint
+    run_build
+    run_build_ios
     run_test_mac
     run_test_ios
     run_coverage
