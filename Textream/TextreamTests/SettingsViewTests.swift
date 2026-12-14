@@ -69,6 +69,32 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(size.height, 500)
     }
 
+    func testGuidanceTabUsesInjectedMicrophoneList() {
+        let settings = NotchSettings()
+        let didRequestDevices = expectation(description: "Guidance requested available microphones")
+        didRequestDevices.assertForOverFulfill = false
+        let view = SettingsView(
+            settings: settings,
+            initialTab: .guidance,
+            inputDevicesProvider: {
+                didRequestDevices.fulfill()
+                return []
+            }
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 500),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: view)
+        window.orderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        wait(for: [didRequestDevices], timeout: 5)
+    }
+
     private func host(_ view: SettingsView) -> NSHostingView<SettingsView> {
         let hostedView = NSHostingView(rootView: view)
         hostedView.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
