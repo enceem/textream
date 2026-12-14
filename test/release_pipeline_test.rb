@@ -159,6 +159,22 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
     refute_includes jobs, "swiftlint"
   end
 
+  def test_fastlane_requires_fork_specific_signing_configuration
+    fastfile = File.read(File.join(ROOT, "fastlane/Fastfile"))
+
+    %w[
+      TEXTREAM_IOS_TEAM_ID
+      TEXTREAM_IOS_BUNDLE_IDENTIFIER
+      TEXTREAM_IOS_PROFILE
+    ].each do |setting|
+      assert_includes fastfile, %(required_signing_setting("#{setting}"))
+    end
+    assert_match(/UI\.user_error!.*Set #\{name\} for this fork/, fastfile)
+    refute_match(/TEAM_ID\s*=\s*["']/, fastfile)
+    refute_match(/APP_IDENTIFIER\s*=\s*["']/, fastfile)
+    refute_match(/TEXTREAM_IOS_PROFILE",\s*["']/, fastfile)
+  end
+
   def test_release_feature_scenarios_are_linked_to_automated_acceptance_checks
     feature = File.read(File.join(ROOT, "features/release_pipeline.feature"))
     scenario_tests = {

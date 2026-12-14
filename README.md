@@ -220,6 +220,8 @@ Fullscreen and external displays keep timed scrolling at the selected reading po
 
 ## Building from Source
 
+For optional [mise development tasks](docs/development.md), review `mise.toml`, run `mise trust` in this checkout, then `mise run setup` and `mise run doctor`. Use `mise run check` for the local verification suite. Xcode builds the apps. Ruby handles versioning and acceptance checks. Fastlane is only needed for explicit iOS distribution.
+
 ### Requirements
 
 For the macOS app:

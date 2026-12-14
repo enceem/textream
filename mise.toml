@@ -1,0 +1,55 @@
+[tools]
+ruby = "3.4.8"
+swiftlint = "0.65.1"
+
+[env]
+TEXTREAM_IPHONE_DESTINATION = "platform=iOS Simulator,name=iPhone 17 Pro"
+TEXTREAM_IPAD_DESTINATION = "platform=iOS Simulator,name=iPad Pro 13-inch (M5)"
+
+[tasks.setup]
+description = "Install the pinned Ruby and SwiftLint versions"
+run = "mise install"
+
+[tasks.doctor]
+description = "Check the selected Xcode, SDKs, Ruby, SwiftLint and simulators"
+run = "scripts/dev.sh doctor"
+
+[tasks.build]
+description = "Build the macOS app without signing"
+run = "scripts/dev.sh build"
+
+[tasks."build:ios"]
+description = "Build the iOS app for the generic simulator"
+run = "scripts/dev.sh build:ios"
+
+[tasks.test]
+description = "Run Ruby checks and macOS, iPhone and iPad test suites"
+run = "scripts/dev.sh test"
+
+[tasks."test:mac"]
+description = "Run the macOS test suite with coverage"
+run = "scripts/dev.sh test:mac"
+
+[tasks."test:ios"]
+description = "Run iOS tests on iPhone and iPad simulators"
+run = "scripts/dev.sh test:ios"
+
+[tasks."test:ruby"]
+description = "Run release-pipeline and coverage-parser acceptance tests"
+run = "scripts/dev.sh test:ruby"
+
+[tasks.lint]
+description = "Run strict SwiftLint on changed Swift files"
+run = "scripts/dev.sh lint"
+
+[tasks.coverage]
+description = "Gate changed production-line coverage at 80 percent"
+run = "scripts/dev.sh coverage"
+
+[tasks.clean]
+description = "Remove only DerivedData and result bundles created by these tasks"
+run = "scripts/dev.sh clean"
+
+[tasks.check]
+description = "Run Ruby checks, strict lint, all platform tests and coverage"
+run = "scripts/dev.sh check"
