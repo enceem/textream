@@ -212,6 +212,14 @@ Fullscreen and external displays keep timed scrolling at the selected reading po
 | **Presenters** | Deliver keynotes, demos, and talks with confidence. Never lose your place. |
 | **Podcasters** | Follow show notes, ad reads, and topic outlines hands-free while recording. |
 
+## German speaking practice
+
+Open **Practice** from the editor on Mac, iPhone or iPad. Start with Swiss Standard German or choose a German or Austrian voice. Try **Wortpaare** to distinguish *Kirche* from *Kirsche*, read a sentence, or select **Eigener Text** to practice difficult words from your script. The 2, 5 and 10 minute guided warm-ups are unscored. Pause or skip a step at any time. During a timed reading, tap **Passage gelesen** after each pass to measure your CPM without using the microphone.
+
+Points reflect listening quiz answers and recognized words. A correct answer earns 10 points on the first attempt or 5 after a mistake. Five and ten correct answers in a row earn bonuses of 10 and 25. Completing a round adds 20. Uncertain audio leaves your score unchanged. Progress, personal bests and missed words stay in local preferences.
+
+Only **Sprechen** requests recording access. Tap **Fertig** to finish. Practice requires on-device speech recognition for the selected locale. If unavailable, you can still listen, take quizzes and warm up. Only the latest attempt is kept temporarily for replay and it is removed when you leave the exercise. Individual sound quality is ungraded pending [validation with human speakers](experiments/phonemes/README.md).
+
 ## How It Works
 
 1. **Paste your script** — Drop your talking points, interview questions, or full script into the text editor.
