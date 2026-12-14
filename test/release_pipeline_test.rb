@@ -170,8 +170,13 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
       assert_includes fastfile, %(required_signing_setting("#{setting}"))
     end
     assert_match(/UI\.user_error!.*Set #\{name\} for this fork/, fastfile)
+    assert_includes fastfile, '"DEVELOPMENT_TEAM=#{team_id.shellescape}"'
+    assert_includes fastfile, '"PRODUCT_BUNDLE_IDENTIFIER=#{bundle_identifier.shellescape}"'
+    assert_includes fastfile, 'app_identifier: required_signing_setting("TEXTREAM_IOS_BUNDLE_IDENTIFIER")'
     refute_match(/TEAM_ID\s*=\s*["']/, fastfile)
     refute_match(/APP_IDENTIFIER\s*=\s*["']/, fastfile)
+    refute_includes fastfile, "RJA7656U34"
+    refute_includes fastfile, "dev.fka.textream"
     refute_match(/TEXTREAM_IOS_PROFILE",\s*["']/, fastfile)
   end
 
