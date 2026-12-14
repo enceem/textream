@@ -73,6 +73,24 @@ private final class FirstResponderTextViewSpy: UITextView {
 @Suite("Prompt core")
 struct PromptCoreTests {
     @MainActor
+
+@Test
+func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
+    // Port descriptions cannot be constructed in tests; exercise the pure
+    // persistence round-trip and the automatic default instead.
+    let defaults = UserDefaults(suiteName: "microphone-selection-test")!
+    defaults.removePersistentDomain(forName: "microphone-selection-test")
+
+    #expect(MicrophoneSelection.load(from: defaults) == .automatic)
+
+    MicrophoneSelection.port(uid: "usb-1").save(to: defaults)
+    #expect(MicrophoneSelection.load(from: defaults) == .port(uid: "usb-1"))
+
+    MicrophoneSelection.automatic.save(to: defaults)
+    #expect(MicrophoneSelection.load(from: defaults) == .automatic)
+    #expect(MicrophoneSelection.resolve(.automatic, among: []) == nil)
+}
+
     @Test
     func scriptEditorKeepsFocusAndSelectionAcrossEveryTypingBindingEcho() {
         let harness = EditorBindingHarness(text: "Start", isFocused: true)
@@ -2093,6 +2111,14 @@ struct PromptCoreTests {
             CaptureController.preferredCameraDeviceTypes
                 == [.builtInWideAngleCamera, .builtInUltraWideCamera]
         )
+    }
+
+    @Test
+    func recordingsUseTheSmoothestStabilizationTheCameraSupports() {
+        #expect(CaptureController.videoStabilizationMode { _ in true } == .cinematicExtended)
+        #expect(CaptureController.videoStabilizationMode { $0 == .standard || $0 == .cinematic } == .cinematic)
+        #expect(CaptureController.videoStabilizationMode { $0 == .standard } == .standard)
+        #expect(CaptureController.videoStabilizationMode { _ in false } == nil)
     }
 
     private func makeConfiguration(

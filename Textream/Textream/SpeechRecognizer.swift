@@ -241,6 +241,7 @@ class SpeechRecognizer {
         self.speechEngine = speechEngine
     }
 
+    let playback = PrompterPlayback()
     var recognizedCharCount: Int = 0
     var isListening: Bool = false
     var isStarting: Bool = false
@@ -260,7 +261,7 @@ class SpeechRecognizer {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     @ObservationIgnored private lazy var audioEngine = AVAudioEngine()
-    @ObservationIgnored private var audioTapInstalled = false
+    @ObservationIgnored private var tappedInputNode: AVAudioInputNode?
     private var sourceText: String = ""
     private var sourceCharacters: [Character] = []
     private var annotationRanges: [Range<Int>] = []
@@ -552,13 +553,13 @@ class SpeechRecognizer {
     }
 
     private func cleanupAudioEngine() {
-        if audioTapInstalled {
-            if audioEngine.isRunning {
-                audioEngine.stop()
-            }
-            audioEngine.inputNode.removeTap(onBus: 0)
-            audioTapInstalled = false
-        }
+        guard let input = tappedInputNode else { return }
+        if audioEngine.isRunning { audioEngine.stop() }
+        // Reading can stop before the microphone has ever been used (Classic
+        // mode, denied permission, or a cancelled startup). Accessing inputNode
+        // here would initialize the device just to remove a nonexistent tap.
+        input.removeTap(onBus: 0)
+        tappedInputNode = nil
     }
 
     private func cleanupRecognition() {
@@ -640,7 +641,6 @@ class SpeechRecognizer {
         // AVAudioEngine caches the device format internally and reset() alone
         // does not reliably flush it after a mic switch.
         audioEngine = AVAudioEngine()
-        audioTapInstalled = false
         suppressConfigChange = false
 
         // Set selected microphone if configured
@@ -795,7 +795,8 @@ class SpeechRecognizer {
                 self.recordAudioLevel(level)
             }
         }
-        audioTapInstalled = true
+
+        tappedInputNode = inputNode
 
         if let speechRecognizer, let recognitionRequest {
             recognitionGeneration &+= 1

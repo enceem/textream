@@ -236,6 +236,10 @@ struct TextreamApp: App {
                         NSWorkspace.shared.open(url)
                     }
                 }
+                Button("Keyboard Shortcuts") {
+                    KeyboardShortcutsWindowController.shared.show()
+                }
+                .keyboardShortcut("/", modifiers: .command)
             }
         }
     }
