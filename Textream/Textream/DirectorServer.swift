@@ -14,6 +14,8 @@ struct DirectorState: Codable {
     var sourceText: String?
     var markers: [TextMarker]?
     var readUTF16: Int?
+    var readingCPM: Int?
+    var remainingSeconds: Int?
     let words: [String]
     let highlightedCharCount: Int
     let totalCharCount: Int
@@ -53,6 +55,7 @@ class DirectorServer {
     private var authToken: String = ""
 
     // Content state
+    private var timeline = ReadingTimeline("")
     private var words: [String] = []
     private var totalCharCount: Int = 0
     private weak var speechRecognizer: SpeechRecognizer?
@@ -134,6 +137,7 @@ class DirectorServer {
     func showContent(speechRecognizer: SpeechRecognizer, words: [String], totalCharCount: Int) {
         self.speechRecognizer = speechRecognizer
         self.words = words
+        timeline = ReadingTimeline(words.joined(separator: " "))
         self.totalCharCount = totalCharCount
         self.contentActive = true
         startBroadcasting()
@@ -141,6 +145,7 @@ class DirectorServer {
 
     func updateContent(words: [String], totalCharCount: Int) {
         self.words = words
+        timeline = ReadingTimeline(words.joined(separator: " "))
         self.totalCharCount = totalCharCount
     }
 
@@ -303,14 +308,22 @@ class DirectorServer {
     private func broadcastCurrentState() {
         guard contentActive, !wsConnections.isEmpty else { return }
 
-        let charCount = speechRecognizer?.recognizedCharCount ?? 0
+        broadcast(currentState())
+    }
+
+    func currentState() -> DirectorState {
+        let mode = NotchSettings.shared.listeningMode
+        let snapshot = RemotePace(recognizer: speechRecognizer, timeline: timeline, mode: mode,
+                                  pace: NotchSettings.shared.readingPace)
+        let charCount = snapshot.offset
         let effective = min(charCount, totalCharCount)
         let isDone = totalCharCount > 0 && effective >= totalCharCount
 
-        let state = DirectorState(
+        return DirectorState(
             sourceText: sourceText,
             markers: markers,
             readUTF16: boundary(effective),
+            readingCPM: snapshot.cpm, remainingSeconds: snapshot.remainingSeconds,
             words: words,
             highlightedCharCount: effective,
             totalCharCount: totalCharCount,
@@ -322,7 +335,6 @@ class DirectorServer {
             lastSpokenText: speechRecognizer?.lastSpokenText ?? "",
             audioLevels: (speechRecognizer?.audioLevels ?? []).map { Double($0) }
         )
-        broadcast(state)
     }
 
     private func broadcastInactive() {
@@ -541,7 +553,7 @@ class DirectorServer {
 
           // Update progress
           const pct=s.totalCharCount>0?Math.round(s.highlightedCharCount/s.totalCharCount*100):0;
-          document.getElementById('progress-text').textContent=pct+'%';
+          document.getElementById('progress-text').textContent=[pct+'%',s.readingCPM==null?'':s.readingCPM+' CPM · '+Math.floor(s.remainingSeconds/60)+':'+String(s.remainingSeconds%60).padStart(2,'0')].filter(Boolean).join(' · ');
 
           // Update read boundary
           lastReadCount=s.highlightedCharCount;

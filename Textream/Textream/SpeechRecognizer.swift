@@ -249,6 +249,7 @@ class SpeechRecognizer {
     private(set) var microphoneHealthStatus: MicrophoneHealthStatus = .inactive
     var audioLevels: [CGFloat] = Array(repeating: 0, count: 30)
     var lastSpokenText: String = ""
+    private(set) var measuredReadingCPM: Int?
     var shouldDismiss: Bool = false
     var shouldAdvancePage: Bool = false
 
@@ -265,6 +266,8 @@ class SpeechRecognizer {
     private var sourceText: String = ""
     private var sourceCharacters: [Character] = []
     private var annotationRanges: [Range<Int>] = []
+    @ObservationIgnored private var readingTimeline = ReadingTimeline("")
+    @ObservationIgnored private var paceMeasurement = ReadingPaceMeasurement()
     private var voiceActivityDetector = VoiceActivityDetector()
     private var microphoneHealthMonitor = MicrophoneHealthMonitor()
     private var matchStartOffset: Int = 0  // char offset to start matching from
@@ -312,6 +315,7 @@ class SpeechRecognizer {
         recognizedCharCount = advancePastAnnotations(from: recognizedCharCount)
         matchStartOffset = recognizedCharCount
         recentMatchPositions = []
+        resetPaceMeasurement()
     }
 
     /// Jump highlight to a specific char offset (e.g. when user taps a word).
@@ -330,6 +334,7 @@ class SpeechRecognizer {
         recognizedCharCount = targetOffset
         matchStartOffset = targetOffset
         recentMatchPositions = []
+        resetPaceMeasurement()
         if isListening && (distance > 500 || !audioEngine.isRunning) {
             // Far jump, or the engine died without a config-change callback —
             // fall back to a full restart (also refreshes contextualStrings).
@@ -353,6 +358,7 @@ class SpeechRecognizer {
         retryCount = 0
         recentMatchPositions = []
         error = nil
+        resetPaceMeasurement()
         microphoneHealthMonitor.clearFailure()
         microphoneHealthStatus = .starting
         sessionGeneration &+= 1
@@ -918,6 +924,7 @@ class SpeechRecognizer {
         microphoneHealthMonitor.beginListening(at: now)
         isStarting = false
         isListening = true
+        resetPaceMeasurement(at: now)
         refreshMicrophoneHealth(at: now)
     }
 
@@ -1302,6 +1309,7 @@ class SpeechRecognizer {
             confirmed: confirmed
         ) {
             recognizedCharCount = candidate
+            recordPaceMeasurement(at: ProcessInfo.processInfo.systemUptime)
         }
     }
 
@@ -1317,6 +1325,20 @@ class SpeechRecognizer {
         sourceText = text
         sourceCharacters = Array(text)
         annotationRanges = SpeechTextAlignment.annotationRanges(in: text)
+        readingTimeline = ReadingTimeline(text)
+    }
+
+    private func resetPaceMeasurement(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        paceMeasurement.reset(
+            progress: readingTimeline.progress(for: recognizedCharCount),
+            at: time
+        )
+        measuredReadingCPM = nil
+    }
+
+    private func recordPaceMeasurement(at time: TimeInterval) {
+        let progress = readingTimeline.progress(for: recognizedCharCount)
+        measuredReadingCPM = paceMeasurement.update(progress: progress, at: time)?.charactersPerMinute
     }
 
     private func charLevelMatch(spoken: String) -> Int {

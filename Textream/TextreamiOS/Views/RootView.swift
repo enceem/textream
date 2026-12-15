@@ -296,13 +296,28 @@ struct RootView: View {
                         Text("Speed")
                             .font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text(String(format: "%.1f words/s", model.scrollSpeed))
+                        Text("\(Int(model.scrollSpeed)) CPM")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $model.scrollSpeed, in: 0.5...8, step: 0.5)
+                    Slider(value: $model.scrollSpeed, in: 100...3000, step: 25)
                         .tint(.indigo)
                         .accessibilityIdentifier("scrollSpeedSlider")
+                    HStack {
+                        Menu("Pace presets") {
+                            ForEach(ReadingPace.Preset.allCases, id: \.cpm) { preset in
+                                Button("\(preset.name) · \(preset.cpm) CPM") {
+                                    model.scrollSpeed = Double(preset.cpm)
+                                }
+                            }
+                        }
+                        Spacer()
+                        let count = ReadingTimeline(PromptScript(model.script).text).count
+                        let duration = ceil(Double(count) * 60 / model.scrollSpeed)
+                        Text("Estimated \(PromptSessionController.durationString(duration))")
+                            .monospacedDigit()
+                    }
+                    .font(.caption)
                 }
             }
 

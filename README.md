@@ -67,7 +67,7 @@ The Textream companion for iPhone and iPad is part of the same universal App Sto
 | **Classic** | Auto-scrolls at a constant speed. No microphone needed. | Not needed |
 | **Voice-Activated** | Scrolls while you speak, pauses when you're silent or muted. Perfect for natural pacing. | Required |
 
-- **Scroll speed** — Adjustable 0.5–8 words/s for Classic and Voice-Activated modes.
+- **Scroll speed** — Choose 100–3,000 characters per minute (CPM) in steps of 25 for Classic and Voice-Activated modes. Six adjustable starting points range from Very slow (300) to Very fast (1,400). Word Tracking measures your pace as you read. Duration counts punctuation and Unicode characters, collapses whitespace and skips bracketed cues. Existing preferences migrate once using six characters per word.
 - **On-device transcription on Mac** — In Settings → Guidance, choose the local engine and open Manage Models. Import a compatible Whisper .bin or .gguf file, or download a model from Hugging Face. Model downloads and adding repositories need internet access. Use Test Guidance to check recognition before presenting. TranscribeCpp processes local model audio on your Mac.
 - **Speech language** — Choose your preferred speech recognition language for Word Tracking mode.
 - **Mouse scroll to catch up** — In Classic and Voice-Activated modes, scroll with your mouse to jump ahead or back. The timer pauses while you scroll and resumes from the new position.

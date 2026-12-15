@@ -45,7 +45,7 @@ extension Cucumber: @retroactive StepImplementation {
                 presenter.sessionMode = .read
                 presenter.cameraEnabled = false
                 presenter.followMode = .classic
-                presenter.scrollSpeed = 0.5
+                presenter.scrollSpeed = 175
 
                 authorizationBeforeStart = (
                     AVCaptureDevice.authorizationStatus(for: .video),

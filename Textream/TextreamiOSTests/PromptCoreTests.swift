@@ -1651,31 +1651,31 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
     func speedSwipeUsesTotalTranslationAndClampsToSliderRange() {
         #expect(
             PromptScrollSpeedAdjustment.adjustedSpeed(
-                startingSpeed: 3,
+                startingSpeed: 700,
                 horizontalTranslation: 100,
                 viewWidth: 400
-            ) == 4
+            ) == 1050
         )
         #expect(
             PromptScrollSpeedAdjustment.adjustedSpeed(
-                startingSpeed: 3,
+                startingSpeed: 700,
                 horizontalTranslation: 10,
                 viewWidth: 400
-            ) == 3
+            ) == 725
         )
         #expect(
             PromptScrollSpeedAdjustment.adjustedSpeed(
-                startingSpeed: 7.5,
+                startingSpeed: 2900,
                 horizontalTranslation: 500,
                 viewWidth: 400
-            ) == 8
+            ) == 3000
         )
         #expect(
             PromptScrollSpeedAdjustment.adjustedSpeed(
-                startingSpeed: 1,
+                startingSpeed: 125,
                 horizontalTranslation: -500,
                 viewWidth: 400
-            ) == 0.5
+            ) == 100
         )
     }
 
@@ -1693,7 +1693,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
         classic.beginScrollSpeedAdjustment()
         #expect(classic.isAdjustingScrollSpeed)
         classic.updateScrollSpeedAdjustment(horizontalTranslation: 100, viewWidth: 400)
-        #expect(classic.scrollSpeed == 4)
+        #expect(classic.scrollSpeed == 1050)
         classic.finishScrollSpeedAdjustment()
         #expect(!classic.isAdjustingScrollSpeed)
 
@@ -1721,7 +1721,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
         follow.beginScrollSpeedAdjustment()
         follow.updateScrollSpeedAdjustment(horizontalTranslation: 100, viewWidth: 400)
         #expect(!follow.isAdjustingScrollSpeed)
-        #expect(follow.scrollSpeed == 3)
+        #expect(follow.scrollSpeed == 700)
 
         classic.shutdown()
         voice.shutdown()
@@ -1891,7 +1891,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
         first.mirrorEnabled = true
         first.mirrorAxis = .both
         first.readingPosition = .center
-        first.scrollSpeed = 5.5
+        first.scrollSpeed = 925
         first.fontFamily = .dyslexia
         first.overlayOpacity = 0.65
 
@@ -1903,7 +1903,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
         #expect(restored.mirrorEnabled)
         #expect(restored.mirrorAxis == .both)
         #expect(restored.readingPosition == .center)
-        #expect(restored.scrollSpeed == 5.5)
+        #expect(restored.scrollSpeed == 925)
         #expect(restored.fontFamily == .dyslexia)
         #expect(abs(restored.overlayOpacity - 0.65) < 0.001)
     }
@@ -1963,7 +1963,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
             )
         )
 
-        controller.setScrollSpeed(99)
+        controller.setScrollSpeed(4000)
         #expect(controller.scrollSpeed == PromptScrollSpeedAdjustment.maximumSpeed)
 
         controller.setScrollSpeed(-1)
@@ -2138,7 +2138,7 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
             mirrorEnabled: mirrorEnabled,
             mirrorAxis: mirrorAxis,
             readingPosition: readingPosition,
-            scrollSpeed: 3,
+            scrollSpeed: 700,
             fontFamily: .sans,
             fontSize: fontSize,
             textColor: .white,
