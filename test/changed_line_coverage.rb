@@ -57,6 +57,31 @@ module ChangedLineCoverage
     end
   end
 
+  def self.changed_source_diff(base, repository: Dir.pwd)
+    diff_range = "#{base}"
+    tracked_diff, stderr, status = Open3.capture3(
+      "git", "diff", "--unified=0", diff_range, "--", "*.swift", chdir: repository
+    )
+    raise Error, "Could not read git diff #{diff_range}: #{stderr.strip}" unless status.success?
+
+    paths, stderr, status = Open3.capture3(
+      "git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.swift", chdir: repository
+    )
+    raise Error, "Could not list untracked Swift files: #{stderr.strip}" unless status.success?
+
+    untracked_diff = paths.split("\0").filter_map do |path|
+      diff, diff_error, diff_status = Open3.capture3(
+        "git", "diff", "--no-index", "--unified=0", "--", "/dev/null", path, chdir: repository
+      )
+      next if diff_status.success? && diff.empty?
+      raise Error, "Could not diff untracked file #{path}: #{diff_error.strip}" unless diff_status.exitstatus == 1
+
+      diff
+    end.join
+
+    tracked_diff + untracked_diff
+  end
+
   def self.coverage_records_from_json(json, source_path)
     archive = JSON.parse(json)
     expected_path = File.expand_path(source_path)
@@ -133,10 +158,7 @@ module ChangedLineCoverage
     raise Error, "Coverage threshold must be between 0 and 100" unless (0.0..100.0).cover?(threshold)
     raise Error, "Xcode result bundle does not exist: #{result_bundle}" unless File.exist?(result_bundle)
 
-    diff_range = "#{base}...HEAD"
-    diff, stderr, status = Open3.capture3("git", "diff", "--unified=0", diff_range, "--", "*.swift")
-    raise Error, "Could not read git diff #{diff_range}: #{stderr.strip}" unless status.success?
-
+    diff = changed_source_diff(base)
     changed_files = changed_production_lines(diff, target)
     if changed_files.empty?
       puts "#{target}: no changed production Swift lines"
@@ -167,8 +189,8 @@ end
 if $PROGRAM_NAME == __FILE__
   options = { threshold: 80.0 }
   parser = OptionParser.new do |arguments|
-    arguments.banner = "Usage: ruby test/changed_line_coverage.rb --base SHA --result-bundle PATH --target Textream|TextreamiOS"
-    arguments.on("--base SHA", "Base revision for the three-dot Swift diff") { |value| options[:base] = value }
+    arguments.banner = "Usage: ruby test/changed_line_coverage.rb --base REF --result-bundle PATH --target Textream|TextreamiOS"
+    arguments.on("--base REF", "Base ref for committed and working-tree Swift changes") { |value| options[:base] = value }
     arguments.on("--result-bundle PATH", "Platform-specific Xcode .xcresult bundle") { |value| options[:result_bundle] = value }
     arguments.on("--target TARGET", ChangedLineCoverage::TARGET_SOURCE_ROOTS.keys) do |value|
       options[:target] = value

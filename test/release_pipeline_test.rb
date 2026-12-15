@@ -197,6 +197,20 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
     end
   end
 
+  def test_doctor_extracts_simulator_name_and_id_before_destination_qualifiers
+    script = File.read(File.join(ROOT, "scripts/dev.sh"))
+    helper = script.match(/^(destination_value\(\) \{.*?^\})$/m)&.[](1)
+    refute_nil helper
+    assert_includes script, 'destination_value "$destination" name'
+    assert_includes script, 'destination_value "$destination" id'
+
+    name_result = run_destination_value(helper, "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.1", "name")
+    id_result = run_destination_value(helper, "platform=iOS Simulator,id=ABC-123,arch=arm64", "id")
+
+    assert_equal "iPhone 17 Pro", name_result
+    assert_equal "ABC-123", id_result
+  end
+
   private
 
   def run_scripts
@@ -224,6 +238,13 @@ class ReleasePipelineAcceptanceTest < Minitest::Test
       scripts << script_lines.join
     end
     scripts
+  end
+
+  def run_destination_value(helper, destination, key)
+    script = "#{helper}\ndestination_value \"$1\" \"$2\""
+    stdout, stderr, status = Open3.capture3("bash", "-c", script, "bash", destination, key)
+    assert status.success?, "destination parser failed: #{stderr}"
+    stdout.strip
   end
 
   def configuration_blocks(project, name)

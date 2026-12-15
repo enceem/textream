@@ -5,6 +5,7 @@ struct RootView: View {
     @Bindable var model: AppModel
     @State private var floatingActionOverlayHeight = RootFloatingActionLayout.fallbackOverlayHeight
     @State private var isShowingExpandedScriptEditor = false
+    @State private var showPractice = false
     @State private var markerActions = MarkerActions()
     @State private var isInlineScriptEditorFocused = false
     @State private var languageSuggestions = SpeechLanguageSuggestionCoordinator()
@@ -78,6 +79,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.isShowingSettings) {
             SettingsView(model: model)
+        }
+        .sheet(isPresented: $showPractice) {
+            PracticeView(script: model.script, cpm: model.scrollSpeed)
         }
         .fullScreenCover(isPresented: $isShowingExpandedScriptEditor) {
             ExpandedScriptEditor(
@@ -181,7 +185,21 @@ struct RootView: View {
             .foregroundStyle(.secondary)
     }
 
-    private var settingsButton: some View {
+    @ViewBuilder private var settingsButton: some View {
+        Button {
+            isInlineScriptEditorFocused = false
+            showPractice = true
+        } label: {
+            Image(systemName: "waveform.and.mic")
+                .frame(width: 38, height: 38)
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel("Practice")
+        .accessibilityIdentifier("practiceButton")
+        settingsControl
+    }
+
+    private var settingsControl: some View {
         Button {
             model.isShowingSettings = true
         } label: {

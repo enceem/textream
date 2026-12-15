@@ -5,10 +5,11 @@ Feature: Reading pace across displays
     Then the estimated duration is five minutes
 
   Scenario: Preserve source offsets
-    Given a script containing emoji, combining accents, whitespace and bracketed instructions
+    Given a script containing emoji, combining accents, whitespace and an attached cue such as Hi[laughs]!
     When I read it in Classic mode
     Then each grapheme counts once and whitespace collapses to one space
     And cues take no time and marker ranges remain in UTF-16
+    And Mac, iPhone and iPad use the same cue-boundary character count
 
   Scenario: Shared playback
     Given a browser, Director and external display following the same session

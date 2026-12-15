@@ -56,6 +56,36 @@ extension ReadingPaceTests {
     }
 
     @MainActor
+    func testAttachedAndSurroundedBracketCuesHaveTheSameNormalizedCount() {
+        let samples = [
+            "Hi[laughs]!",
+            "Hi [laughs] !",
+            "Hi[laughs] !",
+            "Hi [laughs]!"
+        ].map { ReadingTimeline($0) }
+
+        XCTAssertEqual(samples.map(\.count), [4, 4, 4, 4])
+        XCTAssertEqual(samples.map { $0.characterOffset(for: 2) }, [2, 2, 2, 2])
+        XCTAssertEqual(samples.map { $0.characterOffset(for: 3) }, [10, 12, 11, 11])
+    }
+
+    @MainActor
+    func testMacAndIOSPromptPreparationKeepTheSameCueTimelineCount() {
+        let source = "Hi[laughs]!"
+        let canonical = ReadingTimeline(source)
+        #if os(macOS)
+        let prepared = splitTextIntoWords(source).joined(separator: " ")
+        let platformTimeline = ReadingTimeline(prepared)
+        #else
+        let prompt = PromptScript(source)
+        let platformTimeline = ReadingTimeline(prompt.text, words: prompt.words.map(\.characterRange))
+        #endif
+
+        XCTAssertEqual(canonical.count, 4)
+        XCTAssertEqual(platformTimeline.count, canonical.count)
+    }
+
+    @MainActor
     func testTimelineOffsetsAreMonotonicAndRoundTripAtGraphemeBoundaries() {
         let text = "  e\u{301} 👩🏽‍💻 [cue] 中文!"
         let timeline = ReadingTimeline(text)
@@ -89,14 +119,29 @@ extension ReadingPaceTests {
     func testDurationProgressAndRemainingUseSameTimeline() {
         let timeline = ReadingTimeline("Hi[laughs]!")
         let pace = ReadingPace(charactersPerMinute: 700)
-        XCTAssertEqual(timeline.count, 3)
-        XCTAssertEqual(pace.duration(for: timeline), 3 * 60.0 / 700, accuracy: 0.0001)
+        XCTAssertEqual(timeline.count, 4)
+        XCTAssertEqual(pace.duration(for: timeline), 4 * 60.0 / 700, accuracy: 0.0001)
         XCTAssertEqual(pace.progress(after: 0.1, in: timeline), 700 * 0.1 / 60, accuracy: 0.0001)
-        XCTAssertEqual(pace.progress(after: 60, in: timeline), 3)
+        XCTAssertEqual(pace.progress(after: 60, in: timeline), 4)
         XCTAssertEqual(pace.progress(after: -.infinity, in: timeline), 0)
-        XCTAssertEqual(pace.remainingDuration(in: timeline, from: 1.25), 1.75 * 60 / 700, accuracy: 0.0001)
+        XCTAssertEqual(pace.remainingDuration(in: timeline, from: 1.25), 2.75 * 60 / 700, accuracy: 0.0001)
         XCTAssertEqual(pace.remainingDuration(in: timeline, from: .infinity), 0)
         XCTAssertEqual(pace.remainingDuration(in: timeline, from: .nan), pace.duration(for: timeline))
+    }
+
+    @MainActor
+    func testMeasuredPaceUsesForwardProgressAndSharedTwentyFiveCPMSteps() {
+        var measurement = ReadingPaceMeasurement()
+        measurement.reset(progress: 0, at: 0)
+
+        XCTAssertNil(measurement.update(progress: 3, at: 1))
+        XCTAssertEqual(measurement.update(progress: 7, at: 2)?.charactersPerMinute, 200)
+        XCTAssertEqual(measurement.update(progress: 7, at: 12)?.charactersPerMinute, 200)
+
+        measurement.reset(progress: 20, at: 30)
+        XCTAssertNil(measurement.pace)
+        XCTAssertNil(measurement.update(progress: 21, at: 31))
+        XCTAssertEqual(measurement.update(progress: 26, at: 32)?.charactersPerMinute, 175)
     }
 }
 

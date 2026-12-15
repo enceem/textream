@@ -41,3 +41,5 @@ The Mac XCTest suites `ModelIntegrationTests`, `GuidanceIntegrationTests` and `L
 The iOS tests render a Korean script with an attached cue and a highlight, simulate both fold geometries and check the outer display button size. Test camera direction, outer display availability and the saved recording on compatible hardware. These tests supplement the specifications above without adding Gherkin step bindings.
 
 [Reading pace](reading_pace.feature) describes the CPM contract. ReadingPaceTests, RemotePaceTests and ReadingSessionPaceTests exercise timing and offsets. Physical display checks remain manual.
+
+[Speaking Coach](speaking_coach.feature) is a stakeholder specification. Shared XCTest suites PracticeTests, PracticePresentationTests and PracticeAudioTests cover the catalog, points, UI hosting, timers, temporary audio lifecycle and permission paths with simulated hardware. Validate actual speech, device output, microphone permissions and interruptions manually on Mac, iPhone and iPad. The [phoneme experiment](../experiments/phonemes/README.md) is separate from app scoring.

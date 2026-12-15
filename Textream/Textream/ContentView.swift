@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var dropError: String?
     @State private var dropAlertTitle: String = "Import Error"
     @State private var showSettings = false
+    @State private var showPractice = false
     @State private var showAbout = false
     @State private var languageSuggestion: SpeechLanguageSuggestion?
     @State private var ignoredLanguageIdentifier: String?
@@ -575,6 +576,15 @@ Happy presenting! [wave]
                     }
                     .buttonStyle(.plain)
 
+                    Button {
+                        showPractice = true
+                    } label: {
+                        Label("Practice", systemImage: "waveform.and.mic")
+                    }
+                    .disabled(isRunning || isRecording || dictation.isFinalizing)
+                    .help("German speaking exercises and guided warm-ups")
+                    .accessibilityIdentifier("practiceButton")
+
                     // Add page button in toolbar
                     Button {
                         if isRecording {
@@ -614,6 +624,10 @@ Happy presenting! [wave]
                 .padding(.horizontal, 8)
             }
         }
+        .sheet(isPresented: $showPractice) {
+            PracticeView(script: service.pages.joined(separator: "\n"), cpm: Double(NotchSettings.shared.readingCPM))
+                .frame(minWidth: 640, idealWidth: 740, minHeight: 520, idealHeight: 650)
+        }
         .sheet(isPresented: $showSettings) {
             settingsSheetContent(settings: NotchSettings.shared)
         }
@@ -628,7 +642,7 @@ Happy presenting! [wave]
         .onReceive(NotificationCenter.default.publisher(for: .startPrompter)) { _ in
             // ⌘↩ from the editor. The main window hides while the prompter runs,
             // so this only ever starts; Esc stops from the overlay.
-            guard !showSettings, !isRunning, !isRecording, hasAnyContent else { return }
+            guard !showSettings, !showPractice, !isRunning, !isRecording, hasAnyContent else { return }
             isTextFocused = false
             run()
         }
