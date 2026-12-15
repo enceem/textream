@@ -17,6 +17,8 @@ extension NSFont {
 
 struct HighlightingTextEditor: NSViewRepresentable {
     @Binding var text: String
+    @Binding var markers: [TextMarker]
+    let actions: MarkerActions
     var font: NSFont = .systemFont(ofSize: 16, weight: .regular)
     var isFocused: FocusState<Bool>.Binding?
     /// Range of newly dictated text to highlight with a bump effect
@@ -57,6 +59,11 @@ struct HighlightingTextEditor: NSViewRepresentable {
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
+        actions.apply = { [weak textView, weak coordinator = context.coordinator] color in
+            guard let textView, let parent = coordinator?.parent, !textView.hasMarkedText() else { return }
+            textView.breakUndoCoalescing()
+            parent.actions.paint(textView.selectedRange(), color: color, marks: parent.$markers, undo: textView.undoManager)
+        }
 
         // Set initial text and apply highlighting
         textView.string = text
@@ -70,22 +77,27 @@ struct HighlightingTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
 
+        context.coordinator.parent = self
+        guard !textView.hasMarkedText() else { return }
         if textView.string != text {
             let selectedRanges = textView.selectedRanges
             textView.string = text
-            textView.selectedRanges = selectedRanges
+            textView.selectedRanges = selectedRanges.filter { NSMaxRange($0.rangeValue) <= text.utf16.count }
+            context.coordinator.applyHighlighting(textView)
+        }
+        if context.coordinator.lastMarkers != markers {
             context.coordinator.applyHighlighting(textView)
         }
         updateWritingDirection(textView, text: text)
 
         // Apply bump highlight on newly dictated range
-        if let range = highlightRange, range.location + range.length <= textView.string.count {
+        if let range = highlightRange, range.location + range.length <= textView.string.utf16.count {
             context.coordinator.applyBumpHighlight(textView, range: range)
         }
 
         // Move caret to requested position (one-shot)
-        if let pos = caretPosition, pos <= textView.string.count {
-            let caretRange = NSRange(location: pos, length: 0)
+        if let pos = caretPosition, pos >= 0, pos <= text.count {
+            let caretRange = NSRange(location: text.prefix(pos).utf16.count, length: 0)
             textView.setSelectedRange(caretRange)
             textView.scrollRangeToVisible(caretRange)
             DispatchQueue.main.async {
@@ -110,7 +122,7 @@ struct HighlightingTextEditor: NSViewRepresentable {
         var parent: HighlightingTextEditor
         weak var textView: NSTextView?
 
-        private static let annotationPattern = try! NSRegularExpression(
+        private static let annotationPattern = try? NSRegularExpression(
             pattern: "\\[[^\\]]+\\]",
             options: []
         )
@@ -119,16 +131,32 @@ struct HighlightingTextEditor: NSViewRepresentable {
             self.parent = parent
         }
 
+        var lastMarkers: [TextMarker] = []
+        private var history = MarkerEditHistory()
+        private var replacement: NSRange?
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            replacement = affectedCharRange
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
+            let updated = history.update(parent.markers, from: parent.text, to: textView.string,
+                                         replacing: replacement, undoing: textView.undoManager?.isUndoing == true,
+                                         redoing: textView.undoManager?.isRedoing == true)
+            if updated != parent.markers { parent.markers = updated }
+            replacement = nil
             parent.text = textView.string
+            guard !textView.hasMarkedText() else { return }
             parent.updateWritingDirection(textView, text: textView.string)
             applyHighlighting(textView)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
-            let pos = textView.selectedRange().location
+            guard let selection = Range(textView.selectedRange(), in: textView.string) else { return }
+            let pos = textView.string.distance(from: textView.string.startIndex, to: selection.lowerBound)
             if parent.editorCaretPosition != pos {
                 DispatchQueue.main.async { [weak self] in
                     self?.parent.editorCaretPosition = pos
@@ -173,7 +201,7 @@ struct HighlightingTextEditor: NSViewRepresentable {
             textStorage.setAttributes(defaultAttributes, range: fullRange)
 
             // Highlight [bracket] annotations
-            let matches = Self.annotationPattern.matches(in: text, options: [], range: fullRange)
+            let matches = Self.annotationPattern?.matches(in: text, options: [], range: fullRange) ?? []
             for match in matches {
                 let annotationAttributes: [NSAttributedString.Key: Any] = [
                     .font: NSFontManager.shared.convert(parent.font, toHaveTrait: .italicFontMask),
@@ -183,6 +211,10 @@ struct HighlightingTextEditor: NSViewRepresentable {
                 textStorage.addAttributes(annotationAttributes, range: match.range)
             }
 
+            lastMarkers = parent.markers.validated(in: text)
+            for mark in lastMarkers {
+                textStorage.addAttribute(.backgroundColor, value: NSColor(mark.color.color).withAlphaComponent(0.4), range: mark.range)
+            }
             textStorage.endEditing()
 
             // Restore selection

@@ -11,6 +11,7 @@ import Network
 // MARK: - Browser State
 
 struct BrowserState: Codable {
+    var markers: [Int: [TextMarker]]?
     let words: [String]
     let highlightedCharCount: Int
     let totalCharCount: Int
@@ -34,6 +35,7 @@ class BrowserServer {
     private var broadcastTimer: Timer?
 
     // Content state
+    var markers: [Int: [TextMarker]] = [:]
     private var words: [String] = []
     private var totalCharCount: Int = 0
     private var hasNextPage: Bool = false
@@ -213,6 +215,7 @@ class BrowserServer {
         let highlightWords = mode == .wordTracking
 
         let state = BrowserState(
+            markers: markers.isEmpty ? nil : markers,
             words: words,
             highlightedCharCount: effective,
             totalCharCount: totalCharCount,
@@ -532,21 +535,33 @@ class BrowserServer {
                 hcc=s.highlightedCharCount||0;
 
           // Rebuild spans only when words change
-          const wordKey=words.length+'|'+(words[0]||'')+'|'+(words[words.length-1]||'');
+          const wordKey=JSON.stringify([words,s.markers]);
           if(wordKey!==prevWordKey){
             c.innerHTML='';
             let cp=0;
+            const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+            const colors={yellow:'#ffdc00',green:'#34c759',blue:'#389bff',pink:'#ff3980',orange:'#ff9500',purple:'#b870ff'};
             for(let i=0;i<words.length;i++){
               const wd=words[i],ann=isAnnotation(wd);
               const sp=document.createElement('span');
               sp.className=ann?'w ann':'w';
               sp.dataset.s=cp;
-              sp.dataset.l=wd.length;
+              sp.dataset.l=Array.from(graphemes.segment(wd)).length;
               sp.dataset.lc=letterCount(wd);
               sp.dataset.a=ann?'1':'0';
-              sp.textContent=wd+' ';
+              let cursor=0;
+              for(const mark of s.markers?.[i]||[]){
+                sp.append(wd.slice(cursor,mark.start));
+                const part=document.createElement('span');
+                part.style.backgroundColor=colors[mark.color]+'66';
+                part.dataset.color=colors[mark.color];
+                cursor=mark.start+mark.length;
+                part.textContent=wd.slice(mark.start,cursor);
+                sp.append(part);
+              }
+              sp.append(wd.slice(cursor)+' ');
               c.appendChild(sp);
-              cp+=wd.length+1;
+              cp+=Number(sp.dataset.l)+1;
             }
             prevWordKey=wordKey;
           }
@@ -573,6 +588,9 @@ class BrowserServer {
             const ann=d.a==='1';
             const litCount=Math.max(0,Math.min(wLen,hcc-charOff));
             const isFullyLit=litCount>=lc;
+            for(const part of sp.children){
+              part.style.backgroundColor=part.dataset.color+(isFullyLit?'29':'66');
+            }
             const charsInto=hcc-charOff;
             const isCurrent=(i===nextIdx)||(charsInto>=0&&!isFullyLit&&!ann);
 

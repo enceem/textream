@@ -33,6 +33,8 @@ private final class EditorBindingHarness {
                 get: { [unowned self] in self.text },
                 set: { [unowned self] in self.text = $0 }
             ),
+            markers: .constant([]),
+            actions: MarkerActions(),
             isFocused: Binding(
                 get: { [unowned self] in self.isFocused },
                 set: { [unowned self] in self.isFocused = $0 }
@@ -2145,6 +2147,162 @@ func microphoneSelectionPrefersExternalInputsAndFallsBackCleanly() {
             overlayOpacity: 0.52,
             speechLocaleIdentifier: "en-US"
         )
+    }
+
+    @MainActor
+    @Test
+    func outerDisplayRendersKoreanHighlightAfterAttachedCue() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(defaults: defaults)
+        model.script = "🎙️  [웃음]안녕하세요 세계"
+        let range = (model.script as NSString).range(of: "안녕하세요")
+        model.markers = [TextMarker(start: range.location, length: range.length, color: .green)]
+        model.cameraEnabled = false
+        model.followMode = .classic
+        let config = model.configuration()
+        let controller = PromptSessionController(configuration: config)
+        let view = OuterDisplayPromptView(controller: controller, settings: PromptDisplaySettings(configuration: config))
+        let host = UIHostingController(rootView: view)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        func findPrompt(_ view: UIView) -> PromptUITextView? {
+            if let field = view as? PromptUITextView { return field }
+            for child in view.subviews {
+                if let match = findPrompt(child) { return match }
+            }
+            return nil
+        }
+        let field = try #require(findPrompt(host.view))
+        #expect(field.text == "🎙️ [웃음]안녕하세요 세계")
+        let projected = (field.text as NSString).range(of: "안녕하세요")
+        #expect(field.textStorage.attribute(.backgroundColor, at: projected.location, effectiveRange: nil) != nil)
+        #expect(field.textStorage.attribute(.backgroundColor, at: projected.location - 1, effectiveRange: nil) == nil)
+        #expect(controller.prompt.words.map(\.text) == ["🎙️", "[웃음]", "안녕하세요", "세계"])
+        #expect(!controller.isPrepared)
+    }
+
+    @MainActor
+    @Test
+    func outerDisplayControlKeepsItsTouchTargetWhenToggled() {
+        for enabled in [false, true] {
+            let host = UIHostingController(rootView: OuterDisplayScriptButton(isEnabled: .constant(enabled)))
+            let size = host.sizeThatFits(in: CGSize(width: 100, height: 100))
+            #expect(size == CGSize(width: 44, height: 44))
+        }
+    }
+
+    @MainActor
+    @Test
+    func foldedCameraStageKeepsScriptAboveOrBesideControls() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        let config = makeConfiguration(sessionMode: .record, cameraEnabled: true, followMode: .classic)
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(defaults: defaults)
+        model.script = config.script
+        func descendants(_ view: UIView) -> [UIView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        for posture in [PromptFoldLayout.Posture.tabletop, .book] {
+            let resolve: @MainActor (GeometryProxy) -> PromptFoldLayout? = { proxy in
+                let size = proxy.size
+                let hinge = posture == .tabletop
+                    ? CGRect(x: 0, y: size.height / 2 - 3, width: size.width, height: 6)
+                    : CGRect(x: size.width / 2 - 3, y: 0, width: 6, height: size.height)
+                return PromptFoldLayout(fold: hinge, containerSize: size)
+            }
+            let editor = UIHostingController(rootView: RootView(model: model, resolveFold: resolve))
+            window.rootViewController = editor
+            window.isHidden = false
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            editor.view.layoutIfNeeded()
+            #expect(descendants(editor.view).contains { ($0 as? UITextView)?.text == config.script })
+
+            let session = PromptSessionView(configuration: config, prepareSession: { controller in
+                #expect(!controller.captureController.isSessionRunning)
+            }, resolveFold: resolve)
+            let host = UIHostingController(rootView: session)
+            window.rootViewController = host
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            host.view.layoutIfNeeded()
+            let field = try #require(descendants(host.view).compactMap { $0 as? PromptUITextView }.first)
+            #expect(field.text == config.script)
+            let frame = field.convert(field.bounds, to: host.view)
+            if posture == .tabletop {
+                #expect(frame.midY < host.view.bounds.midY)
+            } else {
+                #expect(frame.midX < host.view.bounds.midX)
+            }
+        }
+    }
+
+    @MainActor
+    @Test
+    func classicPromptAndCameraPreviewLayoutWithoutCameraAccess() throws {
+        let config = makeConfiguration(sessionMode: .read, cameraEnabled: false,
+                                       followMode: .classic, mirrorEnabled: true)
+        let sessionView = PromptSessionView(configuration: config)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: sessionView)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        #expect(host.view.bounds.width > 0)
+        let capture = CaptureController()
+        let preview = CameraPreviewView()
+        preview.configure(controller: capture)
+        host.view.addSubview(preview)
+        preview.frame = host.view.bounds
+        preview.layoutIfNeeded()
+        preview.refreshRotation()
+        let layer = try #require(preview.layer as? AVCaptureVideoPreviewLayer)
+        #expect(layer.session === capture.session)
+        #expect(!capture.isSessionRunning)
+        preview.removeFromSuperview()
+    }
+
+    @MainActor
+    @Test
+    func markerPersistenceAndReadOpacity() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(defaults: defaults)
+        model.script = "  Hello  [smile] now"
+        model.markers = [TextMarker(start: 2, length: 5, color: .yellow)]
+        let config = AppModel(defaults: defaults).configuration()
+        #expect(config.markers == model.markers)
+        let prompt = PromptScript(config.script, markers: config.markers)
+        #expect(prompt.text == "Hello [smile] now")
+        for tracking in [true, false] {
+            let view = makePromptTextView(prompt: prompt, highlightedCharacterCount: 0,
+                                          wordTracking: tracking, continuousWordProgress: tracking ? nil : 0)
+            let coordinator = view.makeCoordinator()
+            let textView = PromptUITextView(usingTextLayoutManager: false)
+            coordinator.update(textView: textView, force: true)
+            let unread = try #require(textView.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            coordinator.parent = makePromptTextView(prompt: prompt, highlightedCharacterCount: tracking ? 5 : 0,
+                                                    wordTracking: tracking, continuousWordProgress: tracking ? nil : 1)
+            coordinator.update(textView: textView, force: false)
+            let read = try #require(textView.textStorage.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            #expect(read.cgColor.alpha > 0 && read.cgColor.alpha < unread.cgColor.alpha)
+            #expect(textView.text == prompt.text)
+        }
     }
 
     private func makePromptTextView(

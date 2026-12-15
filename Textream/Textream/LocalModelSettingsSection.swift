@@ -198,6 +198,8 @@ struct ModelManagerSheet: View {
                         model: model,
                         quant: quant(for: model),
                         selectedFilename: settings.localModelFilename,
+                        isInstalled: store.model(named: selectedFile(for: model).filename) != nil,
+                        state: downloads.state(for: selectedFile(for: model).filename),
                         onQuantChange: { quantSelection[model.id] = $0 },
                         onDownload: { download(model) },
                         onCancel: { downloads.cancel(selectedFile(for: model).filename) },
@@ -233,7 +235,6 @@ struct ModelManagerSheet: View {
             }
         }
     }
-
 
     private var footer: some View {
         HStack(spacing: 12) {
@@ -383,7 +384,6 @@ struct ModelManagerSheet: View {
         errorMessage = nil
     }
 
-
     private func importModel() {
         let panel = NSOpenPanel()
         panel.title = "Import Speech Model"
@@ -410,10 +410,12 @@ struct ModelManagerSheet: View {
 
 /// One catalog model: name, capabilities, quant picker, and the single action
 /// that applies to its current state (download, cancel, use, or delete).
-private struct CatalogModelRow: View {
+struct CatalogModelRow: View {
     let model: CatalogModel
     let quant: String
     let selectedFilename: String
+    let isInstalled: Bool
+    let state: ModelDownloadState?
     let onQuantChange: (String) -> Void
     let onDownload: () -> Void
     let onCancel: () -> Void
@@ -422,13 +424,8 @@ private struct CatalogModelRow: View {
     /// Present only for user-added repos, which can be removed from the list.
     let onRemoveRepository: (() -> Void)?
 
-    @State private var store = LocalSpeechModelStore.shared
-    @State private var downloads = ModelDownloadManager.shared
-
     private var file: CatalogQuantFile { model.file(quant: quant) ?? model.defaultFile }
-    private var isInstalled: Bool { store.model(named: file.filename) != nil }
     private var isActive: Bool { selectedFilename == file.filename }
-    private var state: ModelDownloadState? { downloads.state(for: file.filename) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -616,7 +613,7 @@ private struct CatalogModelRow: View {
     }
 }
 
-private struct ImportedModelRow: View {
+struct ImportedModelRow: View {
     let model: LocalSpeechModel
     let isActive: Bool
     let onSelect: () -> Void

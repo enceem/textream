@@ -255,6 +255,7 @@ struct ExternalDisplayView: View {
 
                 SpeechScrollView(
                     words: words,
+                    markers: content.markers,
                     highlightedCharCount: effectiveCharCount,
                     font: NotchSettings.shared.fontFamilyPreset.font(size: fontSize),
                     highlightColor: NotchSettings.shared.fontColorPreset.color,

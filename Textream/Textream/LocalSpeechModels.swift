@@ -54,19 +54,21 @@ final class LocalSpeechModelStore {
     private(set) var models: [LocalSpeechModel] = []
     var lastError: String?
 
-    static var modelsDirectory: URL {
+    nonisolated static var modelsDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Textream/Models", isDirectory: true)
     }
 
-    private init() {
+    let directory: URL
+
+    init(directory: URL = LocalSpeechModelStore.modelsDirectory) {
+        self.directory = directory
         refresh()
     }
 
     /// Re-scan the models directory for `.bin` / `.gguf` files.
     func refresh() {
         let fileManager = FileManager.default
-        let directory = Self.modelsDirectory
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
@@ -99,7 +101,6 @@ final class LocalSpeechModelStore {
         let ext = sourceURL.pathExtension.lowercased()
         guard ext == "bin" || ext == "gguf" else { throw LocalModelError.unsupportedFileType }
 
-        let directory = Self.modelsDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = directory.appendingPathComponent(sourceURL.lastPathComponent)
         if FileManager.default.fileExists(atPath: destination.path) {
@@ -121,7 +122,6 @@ final class LocalSpeechModelStore {
     }
 
     func revealInFinder() {
-        let directory = Self.modelsDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([directory])
     }

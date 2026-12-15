@@ -12,6 +12,21 @@ import AppKit
 
 @Observable
 class DictationManager {
+    private let speechEngine: LocalSpeechEngine
+
+    private let microphoneStatus: () -> AVAuthorizationStatus
+    private let modelsDirectory: URL
+
+    init(
+        speechEngine: LocalSpeechEngine = .shared,
+        modelsDirectory: URL = LocalSpeechModelStore.modelsDirectory,
+        microphoneStatus: @escaping () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
+    ) {
+        self.microphoneStatus = microphoneStatus
+        self.modelsDirectory = modelsDirectory
+        self.speechEngine = speechEngine
+    }
+
     var isRecording: Bool = false
     var isStarting: Bool = false
     var isFinalizing: Bool = false
@@ -35,7 +50,8 @@ class DictationManager {
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var audioEngine = AVAudioEngine()
+    @ObservationIgnored private lazy var audioEngine = AVAudioEngine()
+    @ObservationIgnored private var audioTapInstalled = false
     private var configurationChangeObserver: Any?
     private var suppressConfigChange: Bool = false
     private var pendingRestart: DispatchWorkItem?
@@ -113,14 +129,14 @@ class DictationManager {
         localAudioConverter = nil
         localConverterInputFormat = nil
         localConverterOutputFormat = nil
-        LocalSpeechEngine.shared.stop(sessionID: engineSessionID)
+        speechEngine.stop(sessionID: engineSessionID)
     }
 
     private func requestMicrophoneAccessAndBegin(for generation: Int) {
         guard shouldRecord, sessionGeneration == generation else { return }
 
         // Check microphone permission
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        switch microphoneStatus() {
         case .denied, .restricted:
             fail("Microphone access denied. Open System Settings → Privacy & Security → Microphone.")
             openMicrophoneSettings()
@@ -162,14 +178,14 @@ class DictationManager {
             return
         }
 
-        let modelURL = LocalSpeechModelStore.modelsDirectory.appendingPathComponent(filename)
+        let modelURL = modelsDirectory.appendingPathComponent(filename)
         guard FileManager.default.fileExists(atPath: modelURL.path) else {
             fail("The local model \"\(filename)\" is missing. Download it again in Settings → Guidance → Manage Models.")
             return
         }
 
         ownsLocalModel = true
-        LocalSpeechEngine.shared.loadModel(at: modelURL.path) { [weak self] result in
+        speechEngine.loadModel(at: modelURL.path) { [weak self] result in
             guard let self,
                   self.shouldRecord,
                   self.sessionGeneration == generation else { return }
@@ -242,10 +258,13 @@ class DictationManager {
         requestLock.unlock()
         recognitionTask?.cancel()
         recognitionTask = nil
-        if audioEngine.isRunning {
-            audioEngine.stop()
+        if audioTapInstalled {
+            if audioEngine.isRunning {
+                audioEngine.stop()
+            }
+            audioEngine.inputNode.removeTap(onBus: 0)
+            audioTapInstalled = false
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
     }
 
     private func beginRecognition() {
@@ -261,6 +280,7 @@ class DictationManager {
         guard shouldRecord, sessionGeneration == expectedSessionGeneration else { return }
 
         audioEngine = AVAudioEngine()
+        audioTapInstalled = false
         suppressConfigChange = false
 
         // Set selected microphone if configured
@@ -345,8 +365,6 @@ class DictationManager {
             self.restartRecognition()
         }
 
-        inputNode.removeTap(onBus: 0)
-
         let waveformFrameInterval = AVAudioFrameCount(max(1, tapFormat.sampleRate / 20.0))
         var framesSinceWaveformUpdate = waveformFrameInterval
 
@@ -377,6 +395,7 @@ class DictationManager {
                 }
             }
         }
+        audioTapInstalled = true
 
         if let speechRecognizer, let recognitionRequest {
             recognitionGeneration &+= 1
@@ -421,8 +440,9 @@ class DictationManager {
             isRecording = true
             // Notify that a new recognition segment is starting
             onNewSegment?()
-            if usesLocalEngine {
-                startLocalEngineSession()
+            guard shouldRecord, sessionGeneration == expectedSessionGeneration else { return }
+            if usesLocalEngine, let localEngineInfo {
+                startLocalEngineSession(info: localEngineInfo)
             }
         } catch {
             if retryCount < maxRetries {
@@ -446,11 +466,12 @@ class DictationManager {
 
     // MARK: - Local model
 
-    private func startLocalEngineSession() {
-        guard let info = localEngineInfo else { return }
+    func startLocalEngineSession(info: LocalSpeechEngineInfo) {
+        engine = .local
+        shouldRecord = true
 
         let generation = sessionGeneration
-        let localEngine = LocalSpeechEngine.shared
+        let localEngine = speechEngine
         currentLocalEngineIsActive = true
 
         localEngineSessionID = localEngine.start(
@@ -521,7 +542,7 @@ class DictationManager {
         currentLocalEngineIsActive = false
 
         if let engineSessionID = localEngineSessionID {
-            LocalSpeechEngine.shared.cancel(sessionID: engineSessionID)
+            speechEngine.cancel(sessionID: engineSessionID)
         }
         localEngineSessionID = nil
         localFinalizationCompletion = nil
@@ -535,12 +556,12 @@ class DictationManager {
         guard ownsLocalModel else { return }
         ownsLocalModel = false
         localEngineInfo = nil
-        LocalSpeechEngine.shared.unloadModel()
+        speechEngine.unloadModel()
     }
 
     /// Converts the selected microphone's hardware format to the 16 kHz mono
     /// float samples expected by transcribe.cpp.
-    private func feedLocalEngine(_ buffer: AVAudioPCMBuffer) {
+    func feedLocalEngine(_ buffer: AVAudioPCMBuffer) {
         guard buffer.frameLength > 0 else { return }
 
         let inputFormat = buffer.format
@@ -584,13 +605,13 @@ class DictationManager {
               output.frameLength > 0,
               let channel = output.floatChannelData?[0] else { return }
         guard let localEngineSessionID else { return }
-        LocalSpeechEngine.shared.feed(
+        speechEngine.feed(
             Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength))),
             sessionID: localEngineSessionID
         )
     }
 
-    private static func localLanguageHint(
+    static func localLanguageHint(
         for info: LocalSpeechEngineInfo,
         preferredLocale: String
     ) -> String? {

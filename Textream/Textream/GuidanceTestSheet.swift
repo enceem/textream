@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-private struct LocalTranscriptAccumulator {
+struct LocalTranscriptAccumulator {
     private static let minimumAnchorLength = 6
     private static let maximumAnchorLength = 80
 
@@ -266,7 +266,13 @@ struct GuidanceTestSheet: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    @State private var dictation = DictationManager()
+    @State private var dictation: DictationManager
+
+    init(engine: SpeechEngine, dictation: DictationManager = DictationManager()) {
+        self.engine = engine
+        _dictation = State(initialValue: dictation)
+    }
+
     @State private var completedTranscript = ""
     @State private var currentTranscript = ""
     @State private var localAccumulator = LocalTranscriptAccumulator()

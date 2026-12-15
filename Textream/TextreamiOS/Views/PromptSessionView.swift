@@ -19,14 +19,20 @@ struct PromptSessionView: View {
     @State private var showsSessionControls = true
     @State private var isOuterDisplayAvailable = false
     @AppStorage("ios.showsScriptOnOuterDisplay") private var showsScriptOnOuterDisplay = true
+    private let prepareSession: @MainActor (PromptSessionController) async -> Void
+    private let resolveFold: @MainActor (GeometryProxy) -> PromptFoldLayout?
     private let onScrollSpeedChanged: (Double) -> Void
     private let onDisplaySettingsChanged: (PromptDisplaySettings) -> Void
 
     init(
         configuration: PromptSessionConfiguration,
+        prepareSession: @escaping @MainActor (PromptSessionController) async -> Void = { await $0.prepare() },
+        resolveFold: @escaping @MainActor (GeometryProxy) -> PromptFoldLayout? = PromptFoldLayout.current(in:),
         onScrollSpeedChanged: @escaping (Double) -> Void = { _ in },
         onDisplaySettingsChanged: @escaping (PromptDisplaySettings) -> Void = { _ in }
     ) {
+        self.prepareSession = prepareSession
+        self.resolveFold = resolveFold
         self.onScrollSpeedChanged = onScrollSpeedChanged
         self.onDisplaySettingsChanged = onDisplaySettingsChanged
         _controller = State(initialValue: PromptSessionController(configuration: configuration))
@@ -40,7 +46,7 @@ struct PromptSessionView: View {
             let isLandscape = geometry.size.width > geometry.size.height
             // On a partially folded display the stage and the controls each
             // take one side of the hinge, so nothing is drawn across the fold.
-            let foldLayout = PromptFoldLayout.current(in: geometry)
+            let foldLayout = resolveFold(geometry)
             let stageSize = foldLayout?.stage.size ?? geometry.size
             let controlsSize = foldLayout?.controls.size ?? geometry.size
             let isMirrorActive = PromptMirrorPresentation.isActive(
@@ -218,7 +224,7 @@ struct PromptSessionView: View {
                         if controller.configuration.sessionMode == .read {
                             mirrorSettingsButton(isMirrorActive: isMirrorActive)
                         } else if isOuterDisplayAvailable {
-                            outerDisplayButton
+                            OuterDisplayScriptButton(isEnabled: $showsScriptOnOuterDisplay)
                         }
                     }
                     .frame(height: 44)
@@ -280,7 +286,7 @@ struct PromptSessionView: View {
             isPromptSessionVisible = true
             updateIdleTimer(for: scenePhase)
         }
-        .task { await controller.prepare() }
+        .task { await prepareSession(controller) }
         .onChange(of: scenePhase) { _, phase in
             updateIdleTimer(for: phase)
             if phase != .active {
@@ -410,44 +416,6 @@ struct PromptSessionView: View {
         .accessibilityLabel("Mirror settings")
         .accessibilityValue(isMirrorActive ? "Mirror active" : "Mirror inactive")
         .accessibilityIdentifier("mirrorSessionSettingsButton")
-    }
-
-    /// Turns the script on iPhone Duo's outer display on or off. It appears only
-    /// while the system can show that display during capture.
-    private var outerDisplayButton: some View {
-        Button {
-            showsScriptOnOuterDisplay.toggle()
-        } label: {
-            Image(systemName: outerDisplaySymbolName)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .glassEffect(
-                    .regular
-                        .tint(
-                            showsScriptOnOuterDisplay
-                                ? Color.indigo.opacity(0.32)
-                                : Color.black.opacity(0.12)
-                        )
-                        .interactive(),
-                    in: .circle
-                )
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Script on outer display")
-        .accessibilityValue(showsScriptOnOuterDisplay ? "On" : "Off")
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityIdentifier("outerDisplayScriptButton")
-    }
-
-    private var outerDisplaySymbolName: String {
-        if #available(iOS 27.2, *) {
-            "iphone.duo.rear.camera"
-        } else {
-            "iphone.rear.camera"
-        }
     }
 
     private func bottomControls(isLandscape: Bool) -> some View {
@@ -765,6 +733,48 @@ struct PromptSessionView: View {
         #else
         "Camera unavailable"
         #endif
+    }
+}
+
+struct OuterDisplayScriptButton: View {
+    @Binding var isEnabled: Bool
+
+    /// Turns the script on iPhone Duo's outer display on or off. It appears only
+    /// while the system can show that display during capture.
+    var body: some View {
+        Button {
+            isEnabled.toggle()
+        } label: {
+            Image(systemName: outerDisplaySymbolName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .glassEffect(
+                    .regular
+                        .tint(
+                            isEnabled
+                                ? Color.indigo.opacity(0.32)
+                                : Color.black.opacity(0.12)
+                        )
+                        .interactive(),
+                    in: .circle
+                )
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Script on outer display")
+        .accessibilityValue(isEnabled ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityIdentifier("outerDisplayScriptButton")
+    }
+
+    private var outerDisplaySymbolName: String {
+        if #available(iOS 27.2, *) {
+            "iphone.duo.rear.camera"
+        } else {
+            "iphone.rear.camera"
+        }
     }
 }
 

@@ -175,6 +175,7 @@ struct PromptTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: PromptTextView
+        private var lastMarkers: [TextMarker] = []
         private var lastText = ""
         private var lastProgress = -1
         private var lastContinuousProgress: Double?
@@ -209,6 +210,7 @@ struct PromptTextView: UIViewRepresentable {
                 || Self.insetsDiffer(lastHorizontalTextInsets, parent.horizontalTextInsets)
                 || Self.sizesDiffer(lastViewportSize, textView.bounds.size)
             let needsTextUpdate = force
+                || lastMarkers != parent.prompt.markers
                 || lastText != parent.prompt.text
                 || lastStyleSignature != signature
 
@@ -217,9 +219,11 @@ struct PromptTextView: UIViewRepresentable {
                 textView.attributedText = makeAttributedString()
                 textView.invalidateScrollGeometry()
                 if !force || isDragging { textView.contentOffset = previousOffset }
+                lastMarkers = parent.prompt.markers
                 lastText = parent.prompt.text
                 lastStyleSignature = signature
-            } else if parent.wordTracking, progressChanged {
+            } else if progressChanged && (parent.wordTracking || (!parent.prompt.markers.isEmpty &&
+                Int(lastContinuousProgress ?? 0) != Int(parent.continuousWordProgress ?? 0))) {
                 // Speech recognition can publish several partial results per
                 // second. Updating the existing text storage preserves the
                 // viewport and any in-flight scroll animation; assigning a new
@@ -408,6 +412,20 @@ struct PromptTextView: UIViewRepresentable {
                 value: parent.textColor.withAlphaComponent(parent.wordTracking ? 1 : 0.94),
                 range: fullRange
             )
+            if !parent.prompt.markers.isEmpty {
+                let index = Int(parent.continuousWordProgress ?? 0)
+                let words = parent.prompt.words
+                let progress = parent.wordTracking ? parent.highlightedCharacterCount :
+                    (words.indices.contains(index) ? words[index].characterRange.lowerBound : parent.prompt.text.count)
+                let boundary = parent.prompt.nsRange(upToCharacterOffset: progress)
+                for mark in parent.prompt.markers {
+                    let color = UIColor(mark.color.color)
+                    result.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.42), range: mark.range)
+                    if let read = mark.clipped(to: boundary) {
+                        result.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.16), range: read.range)
+                    }
+                }
+            }
             result.removeAttribute(.underlineStyle, range: fullRange)
             result.removeAttribute(.underlineColor, range: fullRange)
 

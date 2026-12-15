@@ -5,8 +5,10 @@ struct RootView: View {
     @Bindable var model: AppModel
     @State private var floatingActionOverlayHeight = RootFloatingActionLayout.fallbackOverlayHeight
     @State private var isShowingExpandedScriptEditor = false
+    @State private var markerActions = MarkerActions()
     @State private var isInlineScriptEditorFocused = false
     @State private var languageSuggestions = SpeechLanguageSuggestionCoordinator()
+    var resolveFold: @MainActor (GeometryProxy) -> PromptFoldLayout? = PromptFoldLayout.current(in:)
     @State private var foldLayout: PromptFoldLayout?
 
     var body: some View {
@@ -66,7 +68,7 @@ struct RootView: View {
             // above it would lose the split, and the script editor with its
             // focus, in the middle of typing.
             GeometryReader { proxy in
-                let fold = PromptFoldLayout.current(in: proxy)
+                let fold = resolveFold(proxy)
                 Color.clear
                     .onChange(of: fold, initial: true) { _, fold in
                         foldLayout = fold
@@ -202,6 +204,7 @@ struct RootView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
+                MarkerMenu(actions: markerActions)
                 Button {
                     isInlineScriptEditorFocused = false
                     Task { @MainActor in
@@ -233,6 +236,8 @@ struct RootView: View {
 
             BracketHighlightingTextEditor(
                 text: $model.script,
+                markers: $model.markers,
+                actions: markerActions,
                 isFocused: $isInlineScriptEditorFocused,
                 accessibilityLabel: "Script",
                 accessibilityIdentifier: "scriptEditor"
@@ -479,12 +484,15 @@ private struct ExpandedScriptEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var model: AppModel
     let languageSuggestions: SpeechLanguageSuggestionCoordinator
+    @State private var markerActions = MarkerActions()
+    @State private var draftMarkers: [TextMarker]
     @State private var draft: String
     @State private var isEditorFocused = false
 
     init(model: AppModel, languageSuggestions: SpeechLanguageSuggestionCoordinator) {
         self.model = model
         self.languageSuggestions = languageSuggestions
+        _draftMarkers = State(initialValue: model.markers)
         _draft = State(initialValue: model.script)
     }
 
@@ -504,6 +512,8 @@ private struct ExpandedScriptEditor: View {
 
                 BracketHighlightingTextEditor(
                     text: $draft,
+                    markers: $draftMarkers,
+                    actions: markerActions,
                     isFocused: $isEditorFocused,
                     accessibilityLabel: "Script",
                     accessibilityIdentifier: "expandedScriptEditor"
@@ -517,6 +527,7 @@ private struct ExpandedScriptEditor: View {
                 .navigationTitle("Edit Script")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { MarkerMenu(actions: markerActions) }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
                             commitDraft()
@@ -552,6 +563,7 @@ private struct ExpandedScriptEditor: View {
     }
 
     private func commitDraft() {
+        model.markers = draftMarkers
         guard model.script != draft else { return }
         model.script = draft
     }

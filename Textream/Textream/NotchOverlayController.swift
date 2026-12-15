@@ -16,6 +16,23 @@ final class PrompterPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+func configureFollowCursorPanel(_ panel: NSPanel, hideFromScreenShare: Bool) {
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.ignoresMouseEvents = true
+    panel.sharingType = hideFromScreenShare ? .none : .readOnly
+}
+
+@discardableResult
+func setPanelFrameIfNeeded(_ panel: NSPanel, to frame: NSRect) -> Bool {
+    guard !NSEqualPoints(panel.frame.origin, frame.origin) else { return false }
+    panel.setFrame(frame, display: false)
+    return true
+}
+
 @Observable
 class NotchFrameTracker {
     var visibleHeight: CGFloat = 37 {
@@ -40,6 +57,7 @@ class NotchFrameTracker {
 @Observable
 class OverlayContent {
     var words: [String] = []
+    var markers: [Int: [TextMarker]] = [:]
     var paragraphBreakBeforeWordIndices: Set<Int> = []
     var totalCharCount: Int = 0
     var hasNextPage: Bool = false
@@ -194,7 +212,7 @@ class NotchOverlayController: NSObject {
         let mouse = NSEvent.mouseLocation
         guard let screen = screenUnderMouse() ?? panel.screen ?? NSScreen.main else { return }
         let frame = cursorFollowingFrame(mouse: mouse, panelSize: panel.frame.size, screen: screen)
-        panel.setFrame(frame, display: false)
+        setPanelFrameIfNeeded(panel, to: frame)
     }
 
     private func cursorFollowingFrame(mouse: NSPoint, panelSize: NSSize, screen: NSScreen) -> NSRect {
@@ -318,13 +336,7 @@ class NotchOverlayController: NSObject {
             backing: .buffered,
             defer: false
         )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .screenSaver
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.ignoresMouseEvents = true
-        panel.sharingType = NotchSettings.shared.hideFromScreenShare ? .none : .readOnly
+        configureFollowCursorPanel(panel, hideFromScreenShare: settings.hideFromScreenShare)
         panel.contentView = contentView
 
         panel.orderFrontRegardless()
@@ -974,6 +986,7 @@ struct NotchOverlayView: View {
         VStack(spacing: 0) {
             SpeechScrollView(
                 words: words,
+                markers: content.markers,
                 highlightedCharCount: effectiveCharCount,
                 font: NotchSettings.shared.font,
                 highlightColor: NotchSettings.shared.fontColorPreset.color,
@@ -1039,6 +1052,14 @@ struct NotchOverlayView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .help(error)
+                } else if let warning = speechRecognizer.microphoneHealthStatus.warningMessage {
+                    Label(warning, systemImage: "mic.slash.fill")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.yellow.opacity(0.9))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(warning)
                 } else if listeningMode == .wordTracking,
                           NotchSettings.shared.showLastSpokenWords {
                     Text(speechRecognizer.lastSpokenText.split(separator: " ").suffix(3).joined(separator: " "))
@@ -1481,6 +1502,7 @@ struct FloatingOverlayView: View {
             }
         }
         .onReceive(scrollTimer) { _ in
+            speechRecognizer.refreshMicrophoneHealth()
             guard !isDone, !isUserScrolling else { return }
             let speed = NotchSettings.shared.scrollSpeed // words per second
             switch listeningMode {
@@ -1509,6 +1531,7 @@ struct FloatingOverlayView: View {
         VStack(spacing: 0) {
             SpeechScrollView(
                 words: words,
+                markers: content.markers,
                 highlightedCharCount: effectiveCharCount,
                 font: NotchSettings.shared.font,
                 highlightColor: NotchSettings.shared.fontColorPreset.color,
@@ -1560,6 +1583,14 @@ struct FloatingOverlayView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .help(error)
+                } else if let warning = speechRecognizer.microphoneHealthStatus.warningMessage {
+                    Label(warning, systemImage: "mic.slash.fill")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.yellow.opacity(0.9))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(warning)
                 } else if listeningMode == .wordTracking,
                           NotchSettings.shared.showLastSpokenWords {
                     Text(speechRecognizer.lastSpokenText.split(separator: " ").suffix(3).joined(separator: " "))

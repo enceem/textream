@@ -18,7 +18,7 @@
 import Foundation
 import TranscribeCpp
 
-struct LocalSpeechEngineInfo: Equatable {
+nonisolated struct LocalSpeechEngineInfo: Equatable {
     var arch: String
     var variant: String
     var backend: String
@@ -73,6 +73,17 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
 
     // Worker-owned state — only touched on `queue`.
     private var model: Model?
+    // Keep the native session for streaming. Batch inference only needs a
+    // compact transcript and can also run against a deterministic decoder.
+    nonisolated struct BatchTranscript {
+        typealias Span = (text: String, t1Ms: Int64)
+        let text: String
+        let segments: [Span]
+        let words: [Span]?
+    }
+
+    typealias BatchDecoder = ([Float], RunOptions) throws -> BatchTranscript
+    private var decode: BatchDecoder?
     private var session: Session?
     private var stream: TranscribeCpp.Stream?
     private var loadedPath: String?
@@ -94,6 +105,12 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
     private static let windowOverlapSamples = 16_000
 
     private init() {}
+
+    init(info: LocalSpeechEngineInfo, decode: @escaping BatchDecoder) {
+        precondition(info.usesRollingWindow)
+        self.info = info
+        self.decode = decode
+    }
 
     var isSessionActive: Bool {
         bufferLock.lock()
@@ -127,11 +144,21 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
                 )
                 self.model = model
                 self.session = session
+                self.decode = { audio, options in
+                    let result = try session.run(audio, options: options)
+                    let timed = result.timestampKind == .word || result.timestampKind == .token
+                    return BatchTranscript(
+                        text: result.text,
+                        segments: result.segments.map { ($0.text, $0.t1Ms) },
+                        words: timed ? result.words.map { ($0.text, $0.t1Ms) } : nil
+                    )
+                }
                 self.loadedPath = path
                 self.info = info
                 DispatchQueue.main.async { completion(.success(info)) }
             } catch {
                 self.model = nil
+                self.decode = nil
                 self.session = nil
                 self.loadedPath = nil
                 self.info = nil
@@ -144,6 +171,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
         if isSessionActive { stop() }
         queue.async { [self] in
             stream = nil
+            decode = nil
             session = nil
             model = nil
             loadedPath = nil
@@ -158,6 +186,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
         if isSessionActive { stop() }
         queue.sync { [self] in
             stream = nil
+            decode = nil
             session = nil
             model = nil
             loadedPath = nil
@@ -213,7 +242,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
             guard sessionExists else { return }
             workerGeneration = sessionGeneration
 
-            guard let session, let info else {
+            guard let info, decode != nil else {
                 fail("No local model is loaded.")
                 return
             }
@@ -229,7 +258,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
             requestWordTimestamps = wordTimestamps && info.supportsWordTimestamps
             windowHasAudioOverlap = false
 
-            if info.supportsStreaming {
+            if info.supportsStreaming, let session {
                 do {
                     var streamOptions = StreamOptions()
                     if info.isNemotron35Streaming {
@@ -409,7 +438,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
     /// Returns a user-facing error on failure. Live partial failures are
     /// retried; final failures become terminal through `finish(error:)`.
     private func runWindow(final: Bool) -> String? {
-        guard let session, !windowAudio.isEmpty else { return nil }
+        guard let decode, !windowAudio.isEmpty else { return nil }
 
         var options = RunOptions(
             task: .transcribe,
@@ -423,7 +452,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
         }
 
         do {
-            let transcript = try session.run(windowAudio, options: options)
+            let transcript = try decode(windowAudio, options)
             let text = transcript.text
             if text != lastWindowTranscript || final {
                 let isNewWindow = windowNeedsReanchor
@@ -447,7 +476,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
     /// Text before the newest audio is safe to append permanently in the UI.
     /// Batch models expose timestamped segments rather than native streaming
     /// commit state, so keep roughly the newest inference interval tentative.
-    private func stablePrefix(in transcript: Transcript, final: Bool) -> String {
+    private func stablePrefix(in transcript: BatchTranscript, final: Bool) -> String {
         if final { return transcript.text }
 
         let audioEndMs = Int64(windowAudio.count) * 1_000 / 16_000
@@ -471,19 +500,14 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
     /// Exact text decoded from the first second of the current window. Once a
     /// rolling window has restarted, that first second is carried audio rather
     /// than newly spoken content, so the UI can remove it without guessing.
-    private func leadingOverlapPrefix(in transcript: Transcript) -> String? {
+    private func leadingOverlapPrefix(in transcript: BatchTranscript) -> String? {
         // A backend may return coarser timestamps than requested. In that
         // case nil tells the UI it must use its conservative text fallback;
         // an empty string with word metadata means there truly was no decoded
         // text in the carried second.
-        switch transcript.timestampKind {
-        case .word, .token:
-            break
-        case .none, .auto, .segment:
-            return nil
-        }
-        guard !transcript.words.isEmpty else { return "" }
-        let overlapWords = transcript.words
+        guard let words = transcript.words else { return nil }
+        guard !words.isEmpty else { return "" }
+        let overlapWords = words
             .filter { $0.t1Ms > 0 && $0.t1Ms <= 1_000 }
             .map(\.text)
         guard !overlapWords.isEmpty else { return "" }
@@ -535,7 +559,7 @@ nonisolated final class LocalSpeechEngine: @unchecked Sendable {
             self.stream = nil
         } else if terminalError == nil,
                   !windowAudio.isEmpty,
-                  (samplesSinceRun > 0 || windowNeedsFinalRetry) {
+                  samplesSinceRun > 0 || windowNeedsFinalRetry {
             terminalError = runWindow(final: true)
         }
         active = false

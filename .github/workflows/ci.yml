@@ -1,0 +1,131 @@
+name: Acceptance Checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "Textream/**"
+      - "features/**"
+      - "test/**"
+      - "skills/**"
+      - "**/*.swift"
+      - ".swiftlint.yml"
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/**"
+      - "Textream/**"
+      - "features/**"
+      - "test/**"
+      - "skills/**"
+      - "**/*.swift"
+      - ".swiftlint.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-acceptance:
+    name: macOS release acceptance
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release acceptance criteria
+        run: ruby test/release_pipeline_test.rb
+
+  macos-tests:
+    name: macOS app acceptance tests
+    runs-on: macos-26-intel
+    env:
+      DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test changed-line coverage gate
+        run: ruby test/changed_line_coverage_test.rb
+      - name: Install SwiftLint
+        run: brew install swiftlint
+      - name: Report selected Xcode
+        run: xcodebuild -version
+      - name: Lint changed Swift files
+        run: |
+          changed_files=()
+          while IFS= read -r file; do
+            changed_files+=("$file")
+          done < <(git diff --name-only --diff-filter=ACMRT "$DIFF_BASE"...HEAD -- '*.swift')
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "No changed Swift files to lint"
+          else
+            swiftlint lint --strict --config .swiftlint.yml "${changed_files[@]}"
+          fi
+      - name: Run macOS acceptance suite
+        timeout-minutes: 25
+        run: |
+          xcodebuild test \
+            -project Textream/Textream.xcodeproj \
+            -scheme Textream \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Textream-macos.xcresult" \
+            -enableCodeCoverage YES \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Check changed macOS production-line coverage
+        run: >-
+          ruby test/changed_line_coverage.rb
+          --base "$DIFF_BASE"
+          --result-bundle "$RUNNER_TEMP/Textream-macos.xcresult"
+          --target Textream
+          --threshold 80
+
+  ios-tests:
+    name: iOS app tests
+    runs-on: macos-26-intel
+    env:
+      DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare iPhone simulator
+        timeout-minutes: 10
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list runtimes
+          runtime="$(xcrun simctl list runtimes --json | ruby -rjson -e '
+            candidates = JSON.parse(STDIN.read).fetch("runtimes").select do |entry|
+              entry["isAvailable"] && entry["identifier"].include?(".SimRuntime.iOS-26-")
+            end
+            latest = candidates.max_by { |entry| entry.fetch("version").split(".").map(&:to_i) }
+            abort "No available iOS 26 simulator runtime" unless latest
+            puts latest.fetch("identifier")
+          ')"
+          device="$(xcrun simctl create "Textream CI" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          xcrun simctl bootstatus "$device" -b
+          echo "DEVICE_ID=$device" >> "$GITHUB_ENV"
+      - name: Run iOS test suite
+        timeout-minutes: 25
+        run: |
+          xcodebuild test \
+            -project Textream/Textream.xcodeproj \
+            -scheme TextreamiOS \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Textream-ios.xcresult" \
+            -enableCodeCoverage YES \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Check changed iOS production-line coverage
+        run: >-
+          ruby test/changed_line_coverage.rb
+          --base "$DIFF_BASE"
+          --result-bundle "$RUNNER_TEMP/Textream-ios.xcresult"
+          --target TextreamiOS
+          --threshold 80

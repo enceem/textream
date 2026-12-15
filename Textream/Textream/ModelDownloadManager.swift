@@ -180,26 +180,27 @@ final class ModelDownloadManager {
 
     // MARK: - Transfer
 
-    private static let connectTimeout: TimeInterval = 15
-    private static let stallTimeout: TimeInterval = 60
+    private nonisolated static let connectTimeout: TimeInterval = 15
+    private nonisolated static let stallTimeout: TimeInterval = 60
 
-    private nonisolated static func perform(
+    nonisolated static func perform(
         model: CatalogModel,
         file: CatalogQuantFile,
+        directory: URL = LocalSpeechModelStore.modelsDirectory,
+        configuration: URLSessionConfiguration = .ephemeral,
         onProgress: @escaping (UInt64, UInt64, Double) -> Void,
         onVerify: @escaping () -> Void
     ) async throws {
-        let directory = LocalSpeechModelStore.modelsDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = directory.appendingPathComponent(file.filename)
-        let partial = partialURL(for: file.filename)
+        let partial = directory.appendingPathComponent(file.filename + ".partial")
 
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw ModelDownloadError.alreadyInstalled(file.filename)
         }
         try checkFreeSpace(for: file, in: directory)
 
-        var resumeFrom = partialSize(for: file.filename)
+        var resumeFrom = UInt64((try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         if resumeFrom > file.sizeBytes {
             try? FileManager.default.removeItem(at: partial)
             resumeFrom = 0
@@ -209,6 +210,7 @@ final class ModelDownloadManager {
             resumeFrom = try await fetch(
                 url: model.downloadURL(for: file),
                 into: partial,
+                configuration: configuration,
                 resumeFrom: resumeFrom,
                 expectedSize: file.sizeBytes,
                 onProgress: onProgress
@@ -234,6 +236,7 @@ final class ModelDownloadManager {
     private nonisolated static func fetch(
         url: URL,
         into partial: URL,
+        configuration: URLSessionConfiguration,
         resumeFrom: UInt64,
         expectedSize: UInt64,
         onProgress: @escaping (UInt64, UInt64, Double) -> Void
@@ -249,13 +252,11 @@ final class ModelDownloadManager {
             expectedSize: expectedSize,
             onProgress: onProgress
         )
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = stallTimeout
         configuration.timeoutIntervalForResource = 0
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         return try await writer.run(request: request, configuration: configuration)
     }
-
 
     private nonisolated static func checkFreeSpace(for file: CatalogQuantFile, in directory: URL) throws {
         let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -456,7 +457,6 @@ private final class PartialFileWriter: NSObject, URLSessionDataDelegate, @unchec
         return UInt64(range.split(separator: "-").first.map(String.init) ?? "")
     }
 }
-
 
 enum ModelDownloadError: LocalizedError {
     case alreadyInstalled(String)

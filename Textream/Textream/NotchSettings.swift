@@ -38,6 +38,8 @@ enum FontSizePreset: String, CaseIterable, Identifiable {
 enum FontFamilyPreset: String, CaseIterable, Identifiable {
     case sans, serif, mono, dyslexia
 
+    private static let dyslexiaPostScriptName = "OpenDyslexicThree-Regular"
+
     var id: String { rawValue }
 
     var label: String {
@@ -75,7 +77,7 @@ enum FontFamilyPreset: String, CaseIterable, Identifiable {
             }
             return NSFont.monospacedSystemFont(ofSize: size, weight: weight)
         case .dyslexia:
-            if let dyslexicFont = NSFont(name: "OpenDyslexic3", size: size) {
+            if let dyslexicFont = NSFont(name: Self.dyslexiaPostScriptName, size: size) {
                 return dyslexicFont
             }
             // Fallback to rounded system font if OpenDyslexic not available
@@ -310,6 +312,12 @@ enum ListeningMode: String, CaseIterable, Identifiable {
         case .silencePaused:  return "waveform.circle"
         case .wordTracking:   return "text.word.spacing"
         }
+    }
+}
+
+extension ListeningMode {
+    func recognitionEngine(selected: SpeechEngine) -> SpeechEngine? {
+        self == .wordTracking ? selected : nil
     }
 }
 

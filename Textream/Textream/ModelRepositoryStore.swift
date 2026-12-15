@@ -24,13 +24,18 @@ final class ModelRepositoryStore {
     /// the rest of the app treats them identically.
     private(set) var models: [CatalogModel] = []
 
-    private static var fileURL: URL {
+    private static var defaultFileURL: URL {
         LocalSpeechModelStore.modelsDirectory
             .deletingLastPathComponent()
             .appendingPathComponent("CustomRepositories.json")
     }
 
-    private init() {
+    private let fileURL: URL
+    private let session: URLSession
+
+    init(fileURL: URL? = nil, session: URLSession = .shared) {
+        self.fileURL = fileURL ?? Self.defaultFileURL
+        self.session = session
         load()
     }
 
@@ -52,7 +57,7 @@ final class ModelRepositoryStore {
             throw ModelRepositoryError.alreadyAdded(normalized)
         }
 
-        let model = try await HuggingFaceRepositoryResolver.resolve(repoID: normalized)
+        let model = try await HuggingFaceRepositoryResolver.resolve(repoID: normalized, session: session)
         models.append(model)
         save()
         return model
@@ -85,12 +90,12 @@ final class ModelRepositoryStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Self.fileURL) else { return }
+        guard let data = try? Data(contentsOf: fileURL) else { return }
         models = (try? JSONDecoder().decode(Root.self, from: data))?.models ?? []
     }
 
     private func save() {
-        let url = Self.fileURL
+        let url = fileURL
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -187,14 +192,14 @@ enum HuggingFaceRepositoryResolver {
         }
     }
 
-    static func resolve(repoID: String) async throws -> CatalogModel {
+    static func resolve(repoID: String, session: URLSession = .shared) async throws -> CatalogModel {
         guard let url = URL(string: "https://huggingface.co/api/models/\(repoID)?blobs=true") else {
             throw ModelRepositoryError.malformedID(repoID)
         }
 
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw ModelRepositoryError.lookupFailed("The Hugging Face API sent an unreadable response.")
         }
@@ -231,10 +236,12 @@ enum HuggingFaceRepositoryResolver {
 
         var files: [CatalogQuantFile] = []
         for candidate in candidates {
-            guard let sha256 = candidate.lfs?.sha256 else { continue }
+            // The download manager installs files directly under the models directory.
+            guard candidate.rfilename == (candidate.rfilename as NSString).lastPathComponent,
+                  let sha256 = candidate.lfs?.sha256 else { continue }
             let size = candidate.lfs?.size ?? candidate.size ?? 0
             guard size > 0 else { continue }
-            guard try await isEngineReadable(repoID: repoID, revision: revision, filename: candidate.rfilename) else { continue }
+            guard try await isEngineReadable(repoID: repoID, revision: revision, filename: candidate.rfilename, session: session) else { continue }
             files.append(CatalogQuantFile(
                 filename: candidate.rfilename,
                 quant: "",
@@ -273,7 +280,7 @@ enum HuggingFaceRepositoryResolver {
 
     /// Reads the first four bytes of a file to tell a real GGUF/GGML model from
     /// something that merely ends in `.bin`.
-    private static func isEngineReadable(repoID: String, revision: String, filename: String) async throws -> Bool {
+    private static func isEngineReadable(repoID: String, revision: String, filename: String, session: URLSession) async throws -> Bool {
         let encoded = filename
             .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filename
         guard let url = URL(string: "https://huggingface.co/\(repoID)/resolve/\(revision)/\(encoded)") else {
@@ -281,7 +288,7 @@ enum HuggingFaceRepositoryResolver {
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("bytes=0-3", forHTTPHeaderField: "Range")
-        guard let (data, _) = try? await URLSession.shared.data(for: request), data.count >= 4 else {
+        guard let (data, _) = try? await session.data(for: request), data.count >= 4 else {
             return false
         }
         let head = data.prefix(4)
@@ -318,7 +325,6 @@ enum HuggingFaceRepositoryResolver {
               first == "Q" || first == "q" || first == "F" || first == "f" else { return nil }
         return suffix.uppercased()
     }
-
 
     private static func displayName(from slug: String) -> String {
         slug

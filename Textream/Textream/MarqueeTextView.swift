@@ -149,6 +149,7 @@ struct FullWordYPreferenceKey: PreferenceKey {
 
 struct SpeechScrollView: View {
     let words: [String]
+    var markers: [Int: [TextMarker]] = [:]
     let highlightedCharCount: Int
     var font: NSFont = .systemFont(ofSize: 18, weight: .semibold)
     var highlightColor: Color = .white
@@ -211,6 +212,8 @@ struct SpeechScrollView: View {
         GeometryReader { geo in
             WordFlowLayout(
                 words: words,
+                markers: markers,
+                completedWords: Int(smoothWordProgress),
                 highlightedCharCount: highlightedCharCount,
                 font: font,
                 highlightColor: highlightColor,
@@ -252,7 +255,7 @@ struct SpeechScrollView: View {
                 // Re-anchor after a page switch or any live layout reflow. Keep
                 // the stable vertical metrics during width changes: the visible
                 // preference values may be culled from the middle of the text.
-                if (wasEmpty || widthChanged || paragraphLayoutChanged),
+                if wasEmpty || widthChanged || paragraphLayoutChanged,
                    !positions.isEmpty {
                     anchoredLayoutWidth = geo.size.width
                     anchoredParagraphBreakBeforeWordIndices = paragraphBreakBeforeWordIndices
@@ -642,6 +645,8 @@ struct SpeechScrollView: View {
 
 struct WordFlowLayout: View {
     let words: [String]
+    var markers: [Int: [TextMarker]] = [:]
+    var completedWords = 0
     let highlightedCharCount: Int
     let font: NSFont
     var highlightColor: Color = .white
@@ -838,6 +843,18 @@ struct WordFlowLayout: View {
         .preference(key: FullWordYPreferenceKey.self, value: fullWordPositions)
     }
 
+    func markedWord(_ item: WordItem, read: Bool) -> Text {
+        let string = item.word + " "
+        guard let parts = markers[item.id] else { return Text(string) }
+        var styled = AttributedString(string)
+        for part in parts {
+            if let range = Range(part.range, in: styled) {
+                styled[range].backgroundColor = part.color.color.opacity(read ? 0.16 : 0.42)
+            }
+        }
+        return Text(styled)
+    }
+
     private func wordView(for item: WordItem, isNextWord: Bool) -> some View {
         let wordLen = item.word.count
         let charsIntoWord = highlightedCharCount - item.charOffset
@@ -846,13 +863,15 @@ struct WordFlowLayout: View {
         let isFullyLit = litCount >= letterCount
         let isCurrentWord = isNextWord || (charsIntoWord >= 0 && !isFullyLit)
 
+        let label = markedWord(item, read: highlightWords ? isFullyLit : item.id < completedWords)
+
         // When highlighting is off (classic/silence-paused), use uniform color
         if !highlightWords {
             let uniformColor: Color = item.isAnnotation
                 ? cueColor.opacity(cueUnreadOpacity)
                 : highlightColor
 
-            return Text(item.word + " ")
+            return label
                 .font(item.isAnnotation ? Font(font).italic() : Font(font))
                 .foregroundStyle(uniformColor)
                 .background(
@@ -875,7 +894,7 @@ struct WordFlowLayout: View {
                 ? cueColor.opacity(cueReadOpacity)
                 : cueColor.opacity(cueUnreadOpacity)
 
-            return Text(item.word + " ")
+            return label
                 .font(Font(font).italic())
                 .foregroundStyle(annotationColor)
                 .background(
@@ -900,7 +919,7 @@ struct WordFlowLayout: View {
         // Base color for the whole word
         let wordColor: Color = isFullyLit ? highlightColor.opacity(0.3) : dimColor
 
-        return Text(item.word + " ")
+        return label
             .font(Font(font))
             .foregroundStyle(wordColor)
             .underline(isCurrentWord, color: wordColor)

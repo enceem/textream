@@ -70,7 +70,12 @@ struct CameraPreview: UIViewRepresentable {
 final class CameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
-    private var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    private var previewLayer: AVCaptureVideoPreviewLayer {
+        guard let preview = layer as? AVCaptureVideoPreviewLayer else {
+            preconditionFailure("CameraPreviewView requires its declared preview layer")
+        }
+        return preview
+    }
     private weak var controller: CaptureController?
     private var configuredDeviceID: String?
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
@@ -198,6 +203,7 @@ final class CameraPreviewView: UIView {
     }
 
     private func installDirectionCoordinatorIfPossible() {
+        #if compiler(>=6.4.1)
         guard #available(iOS 27.1, *), window != nil, directionCoordinator == nil else { return }
         // The handler runs on the main queue: once with the first map, then
         // whenever a fold or unfold changes which cameras face the viewer.
@@ -218,6 +224,7 @@ final class CameraPreviewView: UIView {
                 CATransaction.commit()
             }
         }
+        #endif
     }
 
     private func applyMirroring() {

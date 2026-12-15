@@ -276,6 +276,7 @@ enum CueBrightness: String, CaseIterable, Identifiable, Codable {
 
 struct PromptSessionConfiguration: Equatable {
     let script: String
+    var markers: [TextMarker] = []
     let sessionMode: SessionMode
     let cameraEnabled: Bool
     let followMode: FollowMode

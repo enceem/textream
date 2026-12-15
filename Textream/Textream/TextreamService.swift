@@ -10,6 +10,44 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+protocol RecentDocumentRegistering {
+    func register(_ url: URL)
+}
+
+struct SystemRecentDocumentRegisterer: RecentDocumentRegistering {
+    func register(_ url: URL) {
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+    }
+}
+
+struct ScriptDocument: Codable {
+    struct Page: Codable {
+        let text: String
+        let markers: [TextMarker]
+    }
+
+    let version: Int
+    let pages: [Page]
+
+    static func encode(_ texts: [String], markers: [Int: [TextMarker]]) throws -> Data {
+        let pages = texts.enumerated().map { index, text in
+            Page(text: text, markers: (markers[index] ?? []).validated(in: text))
+        }
+        if pages.allSatisfy({ $0.markers.isEmpty }) { return try JSONEncoder().encode(texts) }
+        return try JSONEncoder().encode(ScriptDocument(version: 1, pages: pages))
+    }
+
+    static func decode(_ data: Data) throws -> [Page] {
+        let decoder = JSONDecoder()
+        if let texts = try? decoder.decode([String].self, from: data) {
+            return texts.map { Page(text: $0, markers: []) }
+        }
+        let document = try decoder.decode(Self.self, from: data)
+        guard document.version == 1 else { throw CocoaError(.fileReadUnknown) }
+        return document.pages.map { Page(text: $0.text, markers: $0.markers.validated(in: $0.text)) }
+    }
+}
+
 class TextreamService: NSObject, ObservableObject {
     static let shared = TextreamService()
     private static let lastDocumentURLDefaultsKey = "lastDocumentURL"
@@ -17,13 +55,47 @@ class TextreamService: NSObject, ObservableObject {
     let externalDisplayController = ExternalDisplayController()
     let browserServer = BrowserServer()
     let directorServer = DirectorServer()
+    private let recentDocumentRegisterer: RecentDocumentRegistering
     var onOverlayDismissed: (() -> Void)?
     var launchedExternally = false
     @Published var directorIsReading = false
 
     @Published var pages: [String] = [""]
+    @Published var pageMarkers: [Int: [TextMarker]] = [:]
+    private var savedMarkers: [Int: [TextMarker]] = [:]
+    @Published private(set) var documentID = UUID()
+
+    func loadPages(_ texts: [String], markers: [Int: [TextMarker]] = [:]) {
+        documentID = UUID()
+        pages = texts
+        savedPages = texts
+        pageMarkers = markers.filter { !$0.value.isEmpty }
+        savedMarkers = pageMarkers
+        currentPageIndex = 0
+        readPages.removeAll()
+    }
+
+    func removePage(at index: Int) {
+        documentID = UUID()
+        pages.remove(at: index)
+        pageMarkers.removeValue(forKey: index)
+        pageMarkers = Dictionary(uniqueKeysWithValues: pageMarkers.map { ($0.key > index ? $0.key - 1 : $0.key, $0.value) })
+    }
+
+    func publishMarkers(_ markers: [TextMarker], source: String) {
+        let parts = markers.isEmpty ? [:] : markers.byWord(in: source, words: splitTextIntoWords(source))
+        overlayController.overlayContent.markers = parts
+        externalDisplayController.overlayContent.markers = parts
+        browserServer.markers = parts
+    }
+
     @Published var currentPageIndex: Int = 0
     @Published var readPages: Set<Int> = []
+
+    init(recentDocumentRegisterer: RecentDocumentRegistering = SystemRecentDocumentRegisterer()) {
+        self.recentDocumentRegisterer = recentDocumentRegisterer
+        super.init()
+    }
 
     var hasNextPage: Bool {
         for i in (currentPageIndex + 1)..<pages.count {
@@ -39,10 +111,11 @@ class TextreamService: NSObject, ObservableObject {
         return pages[currentPageIndex]
     }
 
-    func readText(_ text: String) {
+    func readText(_ text: String, markers: [TextMarker] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        publishMarkers(markers, source: text)
         launchedExternally = true
         hideMainWindow()
 
@@ -79,7 +152,7 @@ class TextreamService: NSObject, ObservableObject {
         let trimmed = currentPageText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         readPages.insert(currentPageIndex)
-        readText(trimmed)
+        readText(currentPageText, markers: pageMarkers[currentPageIndex] ?? [])
     }
 
     func advanceToNextPage() {
@@ -123,6 +196,7 @@ class TextreamService: NSObject, ObservableObject {
         guard !trimmed.isEmpty else { return }
 
         // Update content in-place without recreating the panel
+        publishMarkers(pageMarkers[index] ?? [], source: currentPageText)
         overlayController.updateContent(text: trimmed, hasNextPage: hasNextPage)
         updatePageInfo()
 
@@ -241,12 +315,13 @@ class TextreamService: NSObject, ObservableObject {
 
     private func saveToURL(_ url: URL) {
         do {
-            let data = try JSONEncoder().encode(pages)
+            let data = try ScriptDocument.encode(pages, markers: pageMarkers)
             try data.write(to: url, options: .atomic)
             currentFileURL = url
             savedPages = pages
+            savedMarkers = pageMarkers.filter { !$0.value.isEmpty }
             rememberDocumentURL(url)
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            recentDocumentRegisterer.register(url)
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to save file"
@@ -256,7 +331,7 @@ class TextreamService: NSObject, ObservableObject {
     }
 
     var hasUnsavedChanges: Bool {
-        pages != savedPages
+        pages != savedPages || pageMarkers.filter { !$0.value.isEmpty } != savedMarkers
     }
 
     func openFile() {
@@ -295,10 +370,7 @@ class TextreamService: NSObject, ObservableObject {
             do {
                 let notes = try PresentationNotesExtractor.extractNotes(from: url)
                 DispatchQueue.main.async {
-                    self?.pages = notes
-                    self?.savedPages = notes
-                    self?.currentPageIndex = 0
-                    self?.readPages.removeAll()
+                    self?.loadPages(notes)
                     self?.currentFileURL = nil
                     self?.rememberDocumentURL(url)
                 }
@@ -341,15 +413,14 @@ class TextreamService: NSObject, ObservableObject {
     func openFileAtURL(_ url: URL) {
         do {
             let data = try Data(contentsOf: url)
-            let loadedPages = try JSONDecoder().decode([String].self, from: data)
-            guard !loadedPages.isEmpty else { return }
-            pages = loadedPages
-            savedPages = loadedPages
-            currentPageIndex = 0
-            readPages.removeAll()
+            let loaded = try ScriptDocument.decode(data)
+            guard !loaded.isEmpty else { return }
+            loadPages(loaded.map(\.text), markers: Dictionary(uniqueKeysWithValues: loaded.enumerated().map {
+                ($0.offset, $0.element.markers)
+            }))
             currentFileURL = url
             rememberDocumentURL(url)
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            recentDocumentRegisterer.register(url)
         } catch {
             let alert = NSAlert()
             alert.messageText = "Failed to open file"
@@ -388,23 +459,28 @@ class TextreamService: NSObject, ObservableObject {
     }
 
     private func wireDirectorCallbacks() {
-        directorServer.onSetText = { [weak self] text in
-            self?.setTextFromDirector(text)
+        directorServer.onSetText = { [weak self] text, markers in
+            self?.setTextFromDirector(text, markers: markers)
         }
-        directorServer.onUpdateText = { [weak self] text, readCharCount in
-            self?.updateTextFromDirector(text, readCharCount: readCharCount)
+        directorServer.onUpdateText = { [weak self] text, readCharCount, markers in
+            self?.updateTextFromDirector(text, readCharCount: readCharCount, markers: markers)
         }
         directorServer.onStop = { [weak self] in
             self?.stopDirectorReading()
         }
     }
 
-    func setTextFromDirector(_ text: String) {
+    func setTextFromDirector(_ text: String, markers: [TextMarker] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         // Director mode is single page
-        pages = [trimmed]
+        documentID = UUID()
+        let valid = markers.validated(in: text)
+        pages = [text]
+        pageMarkers = [0: valid]
+        publishMarkers(valid, source: text)
+        directorServer.setSource(text, markers: valid)
         currentPageIndex = 0
         readPages.removeAll()
 
@@ -451,12 +527,19 @@ class TextreamService: NSObject, ObservableObject {
         }
     }
 
-    func updateTextFromDirector(_ text: String, readCharCount: Int) {
+    func updateTextFromDirector(_ text: String, readCharCount: Int, markers: [TextMarker]? = nil) {
         guard directorIsReading else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        pages = [trimmed]
+        let recognized = overlayController.speechRecognizer.recognizedCharCount
+        guard let valid = directorServer.editedMarkers(text: text, incoming: markers, locked: recognized) else { return }
+        let formatOnly = text == directorServer.sourceText
+        pages = [text]
+        pageMarkers = [0: valid]
+        publishMarkers(valid, source: text)
+        directorServer.setSource(text, markers: valid)
+        if formatOnly { return }
 
         let words = splitTextIntoWords(trimmed)
         let totalCharCount = words.joined(separator: " ").count

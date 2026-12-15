@@ -85,14 +85,19 @@ struct PromptWord: Identifiable, Equatable {
 
 struct PromptScript: Equatable {
     let text: String
+    let characters: [Character]
     let words: [PromptWord]
     let annotationRanges: [Range<Int>]
     let annotationStyleRanges: [Range<Int>]
     let direction: PromptTextDirection
 
-    init(_ rawText: String) {
+    let markers: [TextMarker]
+
+    init(_ rawText: String, markers: [TextMarker] = []) {
         let rawWords = splitPromptTextIntoWords(rawText)
+        self.markers = markers.normalized(in: rawText, words: rawWords)
         let collapsed = rawWords.joined(separator: " ")
+        let derivedCharacters = Array(collapsed)
         let balancedAnnotationRanges = SpeechTextAlignment.annotationRanges(in: collapsed)
         // Split the word ranges at cue boundaries without adding spaces to the displayed text.
         let cueBoundaries = balancedAnnotationRanges.flatMap { [$0.lowerBound, $0.upperBound] }
@@ -135,13 +140,14 @@ struct PromptScript: Equatable {
         }
 
         text = collapsed
+        characters = derivedCharacters
         words = builtWords
         annotationRanges = balancedAnnotationRanges
         annotationStyleRanges = styleRanges.sorted { $0.lowerBound < $1.lowerBound }
         direction = PromptTextDirection.inferred(from: collapsed)
     }
 
-    var characterCount: Int { text.count }
+    var characterCount: Int { characters.count }
 
     func characterOffset(forWordProgress progress: Double) -> Int {
         guard !words.isEmpty else { return 0 }

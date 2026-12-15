@@ -1,10 +1,8 @@
 # Xcode
 build/
 DerivedData/
-*.xcodeproj/xcuserdata/
-*.xcworkspace/xcuserdata/
+xcuserdata/
 *.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
-Textream/Textream.xcodeproj/project.xcworkspace/xcuserdata/
 
 # Archives & build artifacts
 *.xcarchive
@@ -31,6 +29,7 @@ fastlane/Preview.html
 .build/
 .swiftpm/
 Package.resolved
+!Textream/Textream.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # CocoaPods
 Pods/

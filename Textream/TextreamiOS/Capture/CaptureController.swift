@@ -80,8 +80,7 @@ enum CaptureIssue: LocalizedError {
 @Observable
 @MainActor
 final class CaptureController: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate,
-    AVCaptureFileOutputRecordingDelegate, @unchecked Sendable
-{
+    AVCaptureFileOutputRecordingDelegate, @unchecked Sendable {
     private(set) var isSessionRunning = false
     private(set) var isCameraAvailable = false
     private(set) var isAudioAvailable = false
