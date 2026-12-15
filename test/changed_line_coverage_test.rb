@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "tmpdir"
 require_relative "changed_line_coverage"
 
 class ChangedLineCoverageTest < Minitest::Test
@@ -45,6 +46,39 @@ class ChangedLineCoverageTest < Minitest::Test
     DIFF
 
     assert_empty ChangedLineCoverage.added_lines_from_diff(diff)
+  end
+
+  def test_coverage_diff_uses_working_tree_line_numbers_and_includes_untracked_swift
+    Dir.mktmpdir("textream-coverage-diff") do |directory|
+      git(directory, "init", "-q")
+      git(directory, "config", "user.email", "coverage@example.test")
+      git(directory, "config", "user.name", "Coverage Test")
+      tracked = File.join(directory, "Textream/Textream/Existing.swift")
+      untracked = File.join(directory, "Textream/Shared/New.swift")
+      FileUtils.mkdir_p(File.dirname(tracked))
+      FileUtils.mkdir_p(File.dirname(untracked))
+      File.write(tracked, "struct Existing {\n    func old() {}\n}\n")
+      git(directory, "add", "Textream/Textream/Existing.swift")
+      git(directory, "commit", "-qm", "baseline")
+
+      # Stage one edit, then add more lines after it so a staged-only diff would
+      # report different source coordinates from the files Xcode just tested.
+      File.write(tracked, "struct Existing {\n    func old() {}\n    func staged() {}\n}\n")
+      git(directory, "add", "Textream/Textream/Existing.swift")
+      File.write(tracked, "struct Existing {\n    func old() {}\n    func staged() {}\n    func unstaged() {}\n}\n")
+      File.write(untracked, "struct NewFeature {\n    func run() {}\n}\n")
+
+      diff = ChangedLineCoverage.changed_source_diff("HEAD", repository: directory)
+      changed = ChangedLineCoverage.changed_production_lines(diff, "Textream")
+
+      assert_equal [3, 4], changed.fetch("Textream/Textream/Existing.swift")
+      assert_equal [1, 2, 3], changed.fetch("Textream/Shared/New.swift")
+    end
+  end
+
+  private def git(directory, *arguments)
+    _stdout, stderr, status = Open3.capture3("git", *arguments, chdir: directory)
+    assert status.success?, "git #{arguments.join(' ')} failed: #{stderr}"
   end
 
   def test_target_filter_excludes_tests_generated_files_and_other_platform

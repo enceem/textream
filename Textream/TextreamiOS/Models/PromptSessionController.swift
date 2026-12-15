@@ -51,8 +51,9 @@ final class PromptSessionController {
     let timeline: ReadingTimeline
     private(set) var readingPosition = 0.0
     private(set) var measuredCPM: Int?
-    @ObservationIgnored private var measurementStart: Int?
-    @ObservationIgnored private var measurementSeconds = 0.0
+    @ObservationIgnored private var paceMeasurement = ReadingPaceMeasurement()
+    @ObservationIgnored private var paceMeasurementTime: TimeInterval = 0
+    @ObservationIgnored private var hasStartedPaceMeasurement = false
     private(set) var preparationMessage = "Preparing…"
     private(set) var isUserScrolling = false
     private(set) var isSpeechReady = false
@@ -74,6 +75,7 @@ final class PromptSessionController {
         )
         scrollSpeed = initialScrollSpeed
         scrollSpeedAtGestureStart = initialScrollSpeed
+        paceMeasurement.reset(progress: 0, at: 0)
         speechFollower = SpeechFollower()
         captureController = CaptureController()
         captureController.connectSpeechFollower(speechFollower)
@@ -260,9 +262,7 @@ final class PromptSessionController {
         switch configuration.followMode {
         case .wordTracking:
             speechFollower.jump(to: clamped)
-            measurementStart = nil
-            measuredCPM = nil
-            measurementSeconds = 0
+            resetPaceMeasurement()
         case .classic, .voiceActivated:
             readingPosition = timeline.progress(for: clamped)
         }
@@ -327,6 +327,10 @@ final class PromptSessionController {
         guard canStartPrompt, !isFinished else { return }
         isPromptRunning = true
         lastTickTime = ProcessInfo.processInfo.systemUptime
+        if !hasStartedPaceMeasurement, configuration.followMode == .wordTracking {
+            resetPaceMeasurement(at: lastTickTime ?? 0)
+            hasStartedPaceMeasurement = true
+        }
         switch configuration.followMode {
         case .classic:
             break
@@ -364,28 +368,29 @@ final class PromptSessionController {
         guard isPromptRunning, !isUserScrolling, !isFinished else { return }
         advance(elapsed: max(0, now - (lastTickTime ?? now)),
                 voiceActive: speechFollower.isListening && speechFollower.isSpeaking,
-                recognized: speechFollower.recognizedCharacterCount)
+                recognized: speechFollower.recognizedCharacterCount,
+                at: now)
     }
 
-    func advance(elapsed: TimeInterval, voiceActive: Bool, recognized: Int) {
+    func advance(elapsed: TimeInterval, voiceActive: Bool, recognized: Int, at time: TimeInterval? = nil) {
         guard elapsed.isFinite, elapsed > 0 else { return }
         switch configuration.followMode {
         case .classic, .voiceActivated:
             guard configuration.followMode == .classic || voiceActive else { return }
             readingPosition = min(Double(timeline.count), readingPosition + scrollSpeed * elapsed / 60)
         case .wordTracking:
-            let position = Int(timeline.progress(for: recognized))
-            guard let start = measurementStart, position >= start else {
-                measurementStart = position
-                measurementSeconds = 0
-                measuredCPM = nil
-                return
-            }
-            measurementSeconds += elapsed
-            if measurementSeconds >= 1 {
-                measuredCPM = Int((Double(position - start) * 60 / measurementSeconds).rounded())
-            }
+            let now = time ?? paceMeasurementTime + elapsed
+            paceMeasurementTime = now
+            let progress = timeline.progress(for: recognized)
+            measuredCPM = paceMeasurement.update(progress: progress, at: now)?.charactersPerMinute
         }
+    }
+
+    private func resetPaceMeasurement(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let progress = timeline.progress(for: speechFollower.recognizedCharacterCount)
+        paceMeasurement.reset(progress: progress, at: time)
+        paceMeasurementTime = time
+        measuredCPM = nil
     }
 
     static func durationString(_ duration: TimeInterval) -> String {

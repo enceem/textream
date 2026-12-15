@@ -242,6 +242,38 @@ extension PracticeTests {
     }
 
     @MainActor
+    func testSentenceMistakesStoreOnlyIncorrectWordsForWeakReview() {
+        for mode in [PracticeMode.sentences, .speedChallenge] {
+            let (store, defaults, suite) = makeStore()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let audio = PracticeAudioFixture()
+            let session = PracticeSessionModel(script: "", cpm: 190, audio: audio, progressStore: store)
+            session.selectMode(mode)
+            let prompt = session.currentPrompt!
+            let recognized = "Ich möchte das Fenster noch ein wenig heller machen."
+
+            XCTAssertEqual(prompt.expectedText, "Ich möchte das Licht noch ein wenig heller machen.")
+            XCTAssertEqual(
+                PracticeScoring.missedWords(
+                    expected: prompt.expectedText,
+                    recognized: recognized,
+                    localeIdentifier: "de-CH"
+                ),
+                ["Licht"]
+            )
+
+            session.handleRecognition(recognized)
+
+            XCTAssertEqual(store.progress.weakSoundCounts[prompt.soundID], 1)
+            XCTAssertEqual(store.progress.attemptsBySound[prompt.soundID], 1)
+            XCTAssertEqual(store.progress.frequentlyMissedWords, ["Licht"])
+
+            session.selectMode(.weakReview)
+            XCTAssertEqual(session.prompts.map(\.expectedText), ["Licht"])
+        }
+    }
+
+    @MainActor
     func testSelectedSoundGroupLimitsReadAloudAndWarmupPlansStayUnscored() {
         let audio = PracticeAudioFixture()
         let (store, defaults, suite) = makeStore()

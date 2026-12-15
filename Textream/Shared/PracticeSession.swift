@@ -155,7 +155,19 @@ final class PracticeSessionModel {
             target: expected,
             localeIdentifier: audio.localeIdentifier
         ) else {
-            progressStore.recordMistake(soundID: soundID, word: prompt.audioText)
+            let missedWords: [String]
+            if mode == .sentences || mode == .speedChallenge
+                || ((mode == .readAloud || mode == .weakReview)
+                    && prompt.expectedText.split(whereSeparator: \.isWhitespace).count > 1) {
+                missedWords = PracticeScoring.missedWords(
+                    expected: prompt.expectedText,
+                    recognized: response,
+                    localeIdentifier: audio.localeIdentifier
+                )
+            } else {
+                missedWords = [prompt.audioText]
+            }
+            progressStore.recordMistake(soundID: soundID, missedWords: missedWords)
             retryCount += 1
             pointsEarned = 0
             feedback = "Fast. Hör noch einmal hin und versuch es erneut."

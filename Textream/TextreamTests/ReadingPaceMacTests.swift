@@ -48,6 +48,13 @@ final class ReadingPaceMacTests: XCTestCase {
         XCTAssertEqual(measurement.update(progress: 26, at: 12)?.charactersPerMinute, 175)
     }
 
+    func testMacPreparedTextKeepsAttachedCueTimelineCountNormalized() {
+        let script = "Hi[laughs]!"
+        let prepared = splitTextIntoWords(script).joined(separator: " ")
+
+        XCTAssertEqual(ReadingTimeline(prepared).count, 4)
+    }
+
     func testOverlayContentHandlesTapsAndManualScrollForAllDisplays() {
         let content = OverlayContent()
         content.words = ["Hello", "world"]

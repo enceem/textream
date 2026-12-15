@@ -47,7 +47,7 @@ TEXTREAM_IPAD_DESTINATION='platform=iOS Simulator,name=iPad Pro 13-inch (M5)' \
 mise run test:ios
 ~~~
 
-Changed-file lint and coverage compare against origin/master by default. Fetch that ref first, or set another local base commit:
+Changed-file lint and coverage compare against origin/master by default. Coverage includes committed changes relative to the base plus staged, unstaged and untracked Swift files in the working tree. Its line numbers match the files Xcode tested. Fetch the base ref first, or set another local base commit:
 
 ~~~sh
 git fetch origin master

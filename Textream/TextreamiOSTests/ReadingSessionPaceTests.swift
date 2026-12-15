@@ -4,6 +4,12 @@ import Testing
 
 @MainActor
 struct ReadingSessionPaceTests {
+    @Test func attachedCueTimelineMatchesCanonicalCharacterCount() {
+        let prompt = PromptScript("Hi[laughs]!")
+        let timeline = ReadingTimeline(prompt.text, words: prompt.words.map(\.characterRange))
+        #expect(timeline.count == 4)
+    }
+
     @Test func migratesOnceAndTimesCharacters() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -46,11 +52,14 @@ struct ReadingSessionPaceTests {
         #expect(voice.readingPosition == 0)
         voice.advance(elapsed: 0.5, voiceActive: true, recognized: 0)
         #expect(voice.readingPosition == 5)
+        settings.script = String(repeating: "0", count: 100)
         settings.followMode = .wordTracking
         let tracking = PromptSessionController(configuration: settings.configuration())
         #expect(tracking.remainingLabel == "—:—")
-        tracking.advance(elapsed: 0.1, voiceActive: true, recognized: 0)
-        tracking.advance(elapsed: 1, voiceActive: true, recognized: 10)
+        tracking.advance(elapsed: 1, voiceActive: true, recognized: 0)
+        tracking.advance(elapsed: 1, voiceActive: true, recognized: 20)
+        #expect(tracking.paceLabel == "600 CPM")
+        tracking.advance(elapsed: 5, voiceActive: false, recognized: 20)
         #expect(tracking.paceLabel == "600 CPM")
         tracking.jump(to: 5)
         #expect(tracking.paceLabel == "— CPM")

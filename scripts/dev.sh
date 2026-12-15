@@ -102,6 +102,22 @@ run_test_ios() {
     run_test_ios_destination ipad "$IPAD_DESTINATION"
 }
 
+destination_value() {
+    local destination="$1"
+    local key="$2"
+    local component
+    local -a components=()
+
+    IFS=',' read -r -a components <<< "$destination"
+    for component in "${components[@]}"; do
+        if [[ "$component" == "$key="* ]]; then
+            printf '%s\n' "${component#*=}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 run_coverage() {
     require_diff_base
     ruby test/changed_line_coverage.rb \
@@ -174,16 +190,16 @@ run_doctor() {
 
     devices="$(xcrun simctl list devices available)"
     for destination in "$IPHONE_DESTINATION" "$IPAD_DESTINATION"; do
-        if [[ "$destination" == *name=* ]]; then
-            simulator_name="${destination##*name=}"
+        simulator_name="$(destination_value "$destination" name || true)"
+        simulator_id="$(destination_value "$destination" id || true)"
+        if [[ -n "$simulator_name" ]]; then
             if ! grep -Fq "$simulator_name (" <<<"$devices"; then
                 printf 'Simulator destination is not installed: %s\n' "$simulator_name" >&2
                 failures=1
             else
                 printf 'Simulator available: %s\n' "$simulator_name"
             fi
-        elif [[ "$destination" == *id=* ]]; then
-            simulator_id="${destination##*id=}"
+        elif [[ -n "$simulator_id" ]]; then
             if ! grep -Fq "$simulator_id" <<<"$devices"; then
                 printf 'Simulator ID is not installed: %s\n' "$simulator_id" >&2
                 failures=1

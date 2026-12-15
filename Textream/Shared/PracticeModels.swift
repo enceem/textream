@@ -153,6 +153,87 @@ enum PracticeScoring {
             && normalized(spoken, localeIdentifier: localeIdentifier)
                 == normalized(target, localeIdentifier: localeIdentifier)
     }
+
+    static func missedWords(
+        expected: String,
+        recognized: String,
+        localeIdentifier: String
+    ) -> [String] {
+        let expectedWords = wordTokens(expected)
+        let recognizedWords = wordTokens(recognized)
+        let expectedKeys = expectedWords.map { normalized($0, localeIdentifier: localeIdentifier) }
+        let recognizedKeys = recognizedWords.map { normalized($0, localeIdentifier: localeIdentifier) }
+        let expectedCount = expectedWords.count
+        let recognizedCount = recognizedWords.count
+
+        var distances = Array(
+            repeating: Array(repeating: 0, count: recognizedCount + 1),
+            count: expectedCount + 1
+        )
+        for expectedIndex in 0...expectedCount {
+            distances[expectedIndex][recognizedCount] = expectedCount - expectedIndex
+        }
+        for recognizedIndex in 0...recognizedCount {
+            distances[expectedCount][recognizedIndex] = recognizedCount - recognizedIndex
+        }
+
+        for expectedIndex in (0..<expectedCount).reversed() {
+            for recognizedIndex in (0..<recognizedCount).reversed() {
+                let substitutionCost = expectedKeys[expectedIndex] == recognizedKeys[recognizedIndex] ? 0 : 1
+                distances[expectedIndex][recognizedIndex] = min(
+                    substitutionCost + distances[expectedIndex + 1][recognizedIndex + 1],
+                    1 + distances[expectedIndex + 1][recognizedIndex],
+                    1 + distances[expectedIndex][recognizedIndex + 1]
+                )
+            }
+        }
+
+        var missed: [String] = []
+        var expectedIndex = 0
+        var recognizedIndex = 0
+        while expectedIndex < expectedCount || recognizedIndex < recognizedCount {
+            if expectedIndex < expectedCount,
+               recognizedIndex < recognizedCount,
+               expectedKeys[expectedIndex] == recognizedKeys[recognizedIndex] {
+                expectedIndex += 1
+                recognizedIndex += 1
+                continue
+            }
+
+            let bestDistance = distances[expectedIndex][recognizedIndex]
+            if expectedIndex < expectedCount,
+               recognizedIndex < recognizedCount,
+               1 + distances[expectedIndex + 1][recognizedIndex + 1] == bestDistance {
+                missed.append(expectedWords[expectedIndex])
+                expectedIndex += 1
+                recognizedIndex += 1
+            } else if expectedIndex < expectedCount,
+                      1 + distances[expectedIndex + 1][recognizedIndex] == bestDistance {
+                missed.append(expectedWords[expectedIndex])
+                expectedIndex += 1
+            } else {
+                recognizedIndex += 1
+            }
+        }
+        return missed
+    }
+
+    private static func wordTokens(_ text: String) -> [String] {
+        var words: [String] = []
+        var currentWord = ""
+        for character in text.precomposedStringWithCanonicalMapping {
+            if character.isLetter || character.isNumber {
+                currentWord.append(character)
+            } else if !currentWord.isEmpty {
+                words.append(currentWord)
+                currentWord = ""
+            }
+        }
+        if !currentWord.isEmpty {
+            words.append(currentWord)
+        }
+        return words
+    }
 }
 
 struct PracticeProgress: Codable, Equatable {
@@ -237,10 +318,15 @@ final class PracticeProgressStore {
     }
 
     func recordMistake(soundID: String, word: String? = nil) {
+        recordMistake(soundID: soundID, missedWords: word.map { [$0] } ?? [])
+    }
+
+    func recordMistake(soundID: String, missedWords: [String]) {
         progress.currentStreak = 0
         progress.weakSoundCounts[soundID, default: 0] += 1
         progress.attemptsBySound[soundID, default: 0] += 1
-        if let word, !word.isEmpty {
+        var recordedWords = Set<String>()
+        for word in missedWords where !word.isEmpty && recordedWords.insert(word).inserted {
             progress.missedWordCounts[word, default: 0] += 1
         }
         save()
